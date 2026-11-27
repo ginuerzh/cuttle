@@ -408,16 +408,18 @@ func TestUnreachableProbeLessBindingWarns(t *testing.T) {
 
 // TestBindingOrderClassTier pins the class tier as the primary sort key:
 // conditioned bindings first (probed before probe-less), then unconditional
-// ones (probed before probe-less).
+// ones (probed before probe-less). Both conditioning classes share the tier;
+// configuration order decides between them.
 func TestBindingOrderClassTier(t *testing.T) {
 	bindings := []gwconfig.RouteBinding{
 		{Route: "r_0000000001"}, // unconditional, probe-less
 		{Route: "r_0000000002", When: "subagent", Probe: &gwconfig.Probe{Command: "x"}}, // conditioned, probed
-		{Route: "r_0000000003", When: "subagent"},                                       // conditioned, probe-less
+		{Route: "r_0000000003", When: "compact"},                                        // conditioned, probe-less
 		{Route: "r_0000000004", Probe: &gwconfig.Probe{Command: "y"}},                   // unconditional, probed
+		{Route: "r_0000000005", When: "compact", Probe: &gwconfig.Probe{Command: "z"}},  // conditioned, probed
 	}
 	order, unreachable := bindingOrder(bindings)
-	if want := []int{1, 2, 3, 0}; !slices.Equal(order, want) {
+	if want := []int{1, 4, 2, 3, 0}; !slices.Equal(order, want) {
 		t.Fatalf("order = %v, want %v", order, want)
 	}
 	if len(unreachable) != 0 {

@@ -373,12 +373,12 @@ git commit -m "feat(gateway): route compaction requests with when: compact"
 ```
 
 **Implementation record:**
-- Date/status:
-- Repository + commit:
-- Files changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-11-27, complete.
+- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Files changed: `internal/agent/compaction.go`, `internal/agent/compaction_test.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/gateway/build.go`, `internal/gateway/bindingprobe.go`, `internal/gateway/bindings_test.go`, `internal/gateway/entrypoint_e2e_test.go`.
+- Tests/commands and results: `GOWORK=off go test ./internal/agent -run TestCompactionRuleMatchesKnownSignals -count=1` PASS; `GOWORK=off go test ./internal/config -run 'TestValidateUnknownWhen|TestValidateCompactWhen' -count=1` PASS; `GOWORK=off go test ./internal/gateway -run 'TestBindingOrderClassTier|TestEntrypointCompactBinding' -count=1` PASS; full gate `GOWORK=off go build ./... && go vet ./... && go test ./... -count=1` PASS.
+- Review findings and fixes: the e2e test proved the matcher sees the request body through x's node prefix; no extra body-size plumbing was needed. The conditioned tier now treats every non-empty `when` the same, so compact and subagent bindings are ordered by configuration; the class helper and health `Active`/`Fallback` logic were generalized from `== subagent` to `!= ""`.
+- Deferred items/limitations: classification is a prompt table and only sees x's 1 MiB body prefix, so a history larger than that can lose the tail; a client not in the table is not classified. The console does not offer the value until Task 4. Byte/token estimation is not used to validate that the cheap route has room for the summary request.
 
 ---
 

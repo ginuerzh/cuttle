@@ -244,7 +244,7 @@ func bindingOrder(bindings []gwconfig.RouteBinding) (order, unreachable []int) {
 	var condProbed, plainProbed []int
 	var condPlain, plainPlain []int
 	for i, b := range bindings {
-		conditionedBinding := strings.TrimSpace(b.When) == gwconfig.BindingWhenSubagent
+		conditionedBinding := strings.TrimSpace(b.When) != ""
 		switch {
 		case conditionedBinding && bindingHasProbe(b):
 			condProbed = append(condProbed, i)
@@ -295,9 +295,9 @@ func buildBindingsHop(entrypointID string, bindings []gwconfig.RouteBinding, pla
 
 	variant := variantKey(api)
 	entries := make([]*xhop.HopEntry, 0, len(bindings))
-	// One immutable matcher serves every conditioned binding of this build: the
-	// rule is generated from the marker table, not per binding.
-	var subagentMatcher corerouting.Matcher
+	// One immutable matcher serves every conditioned binding of one class: the
+	// rules are generated from the agent tables, not per binding.
+	var subagentMatcher, compactMatcher corerouting.Matcher
 	for i, b := range bindings {
 		plan := plans[strings.TrimSpace(b.Route)]
 		if plan == nil {
@@ -311,7 +311,8 @@ func buildBindingsHop(entrypointID string, bindings []gwconfig.RouteBinding, pla
 			return nil, nil, fmt.Errorf("entrypoint %q: routes[%d]: route %q has no hop", entrypointID, i, b.Route)
 		}
 		var m corerouting.Matcher
-		if strings.TrimSpace(b.When) == gwconfig.BindingWhenSubagent {
+		switch strings.TrimSpace(b.When) {
+		case gwconfig.BindingWhenSubagent:
 			if subagentMatcher == nil {
 				compiled, err := xrouting.NewMatcher(agent.SubagentRule())
 				if err != nil {
@@ -320,6 +321,15 @@ func buildBindingsHop(entrypointID string, bindings []gwconfig.RouteBinding, pla
 				subagentMatcher = compiled
 			}
 			m = subagentMatcher
+		case gwconfig.BindingWhenCompact:
+			if compactMatcher == nil {
+				compiled, err := xrouting.NewMatcher(agent.CompactionRule())
+				if err != nil {
+					return nil, nil, fmt.Errorf("entrypoint %q: compaction rule: %w", entrypointID, err)
+				}
+				compactMatcher = compiled
+			}
+			m = compactMatcher
 		}
 		entries = append(entries, xhop.NewHopEntry(h, m, nil))
 	}

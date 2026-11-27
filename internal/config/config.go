@@ -132,17 +132,22 @@ type Entrypoint struct {
 type RouteBinding struct {
 	Route string `yaml:"route" json:"route"`
 	// When limits the binding to one traffic class; empty means any request.
-	// The only non-empty value is BindingWhenSubagent: subagent traffic then
-	// prefers this binding and every other request uses the bindings without
-	// it. Cuttle derives the class from a fixed marker-header table
-	// (internal/agent), never from arbitrary request attributes.
+	// BindingWhenSubagent prefers subagent traffic, BindingWhenCompact prefers
+	// the agent's own conversation-compaction request; every other request
+	// uses the bindings without `when`. Cuttle derives the class from a fixed
+	// table (internal/agent), never from arbitrary request attributes.
 	When  string `yaml:"when,omitempty" json:"when,omitempty"`
 	Probe *Probe `yaml:"probe,omitempty" json:"probe,omitempty"`
 }
 
-// BindingWhenSubagent is the only non-empty RouteBinding.When value: the
-// binding serves subagent traffic in preference to the unconditional ones.
+// BindingWhenSubagent makes the binding serve subagent traffic in preference to
+// the unconditional ones.
 const BindingWhenSubagent = "subagent"
+
+// BindingWhenCompact makes the binding serve an agent's own compaction request
+// (the summarize call that shrinks its conversation) in preference to the
+// unconditional ones.
+const BindingWhenCompact = "compact"
 
 // Probe is the command probe attached to one route binding. The command runs
 // through a shell, so it is never environment-expanded at load time: "$"
@@ -1292,8 +1297,8 @@ func Validate(c *Config) error {
 			if !routeIDs[route] {
 				return nameRefError(scope, "route", route, routeIDByName)
 			}
-			if b.When != "" && b.When != BindingWhenSubagent {
-				return fmt.Errorf(`%s: when must be "" or %q`, scope, BindingWhenSubagent)
+			if b.When != "" && b.When != BindingWhenSubagent && b.When != BindingWhenCompact {
+				return fmt.Errorf(`%s: when must be "" or %q or %q`, scope, BindingWhenSubagent, BindingWhenCompact)
 			}
 			if b.When == "" {
 				hasUnconditional = true

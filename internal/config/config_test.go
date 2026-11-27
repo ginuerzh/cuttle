@@ -2518,15 +2518,25 @@ func bindingsFixture(bindings []RouteBinding) *Config {
 
 func TestValidateUnknownWhen(t *testing.T) {
 	cfg := bindingsFixture([]RouteBinding{
-		{Route: fixtureID(identity.Route, "route"), When: "lead"},
+		{Route: fixtureID(identity.Route, "route"), When: "batch"},
 		{Route: fixtureID(identity.Route, "route2")},
 	})
 	err := Validate(cfg)
-	if err == nil || !strings.Contains(err.Error(), `when must be "" or "subagent"`) {
+	if err == nil || !strings.Contains(err.Error(), `when must be "" or "subagent" or "compact"`) {
 		t.Fatalf("err = %v, want a when rejection", err)
 	}
 	if !strings.Contains(err.Error(), `routes[0]`) {
 		t.Fatalf("err = %v, want the binding index", err)
+	}
+}
+
+func TestValidateCompactWhen(t *testing.T) {
+	cfg := bindingsFixture([]RouteBinding{
+		{Route: fixtureID(identity.Route, "route"), When: BindingWhenCompact},
+		{Route: fixtureID(identity.Route, "route2")},
+	})
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("compact binding rejected: %v", err)
 	}
 }
 

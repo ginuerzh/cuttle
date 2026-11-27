@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -167,5 +168,79 @@ func TestEntrypointConfigEndToEnd(t *testing.T) {
 	postModelAndBody(t, gw, "gpt-5.5")
 	if !strings.Contains(gotModel, `"model":"strong-model"`) {
 		t.Fatalf("after reorder upstream body = %s, want strong-model (gpt-5.5* beats the catchall)", gotModel)
+	}
+}
+
+func TestEntrypointCompactBindingRoutesSummarizeRequest(t *testing.T) {
+	var gotModels []string
+	upstream := testUpstream(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(b, &body)
+		gotModels = append(gotModels, body.Model)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"x","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	body := fmt.Sprintf(`
+gateway:
+  listen: "127.0.0.1:0"
+stats:
+  path: %q
+providers:
+  - name: up
+    type: generic
+    chat: %q
+nodes:
+  - name: fast-node
+    provider: up
+    model: fast-model
+  - name: strong-node
+    provider: up
+    model: strong-model
+routes:
+  - name: fast
+    nodes: [fast-node]
+  - name: strong
+    nodes: [strong-node]
+entrypoints:
+  - name: claude
+    match: ["claude-*"]
+    routes:
+      - route: fast
+        when: compact
+      - route: strong
+`, filepath.Join(dir, "stats.sqlite"), upstream.URL)
+	path := filepath.Join(dir, "cuttle.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gw := gatewayFromConfig(t, path)
+
+	post := func(payload string) {
+		t.Helper()
+		resp, err := http.Post("http://"+gw.Addr().String()+"/v1/messages", "application/json", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(resp.Body)
+			t.Fatalf("status = %d: %s", resp.StatusCode, b)
+		}
+	}
+
+	post(`{"model":"claude-sonnet-4","max_tokens":1000,"system":[{"type":"text","text":"You are a helpful AI assistant tasked with summarizing conversations."}],"messages":[{"role":"user","content":"hi"}]}`)
+	if len(gotModels) != 1 || gotModels[0] != "fast-model" {
+		t.Fatalf("compaction upstream models = %v, want [fast-model]", gotModels)
+	}
+
+	post(`{"model":"claude-sonnet-4","max_tokens":1000,"system":[{"type":"text","text":"You are Claude Code."}],"messages":[{"role":"user","content":"fix the tests"}]}`)
+	if len(gotModels) != 2 || gotModels[1] != "strong-model" {
+		t.Fatalf("normal upstream models = %v, want [fast-model strong-model]", gotModels)
 	}
 }

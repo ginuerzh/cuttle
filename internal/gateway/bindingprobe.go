@@ -251,7 +251,7 @@ func (s *probeSet) Snapshot() []health.Entrypoint {
 		hasProbe, probedEligible := false, false
 		for i, p := range g.probes {
 			failed[i] = p.failed()
-			if p.when == gwconfig.BindingWhenSubagent || p.command == "" {
+			if p.when != "" || p.command == "" {
 				continue
 			}
 			hasProbe = true
@@ -269,7 +269,7 @@ func (s *probeSet) Snapshot() []health.Entrypoint {
 			n = len(order)
 		}
 		// Active stays lead-scoped: it names the binding the next request
-		// without a subagent marker will use, so a conditioned binding is
+		// without a conditioning class will use, so a conditioned binding is
 		// never a candidate. fallback keeps its meaning over that subset only.
 		active := -1
 		for pos := 0; pos < n; pos++ {
@@ -277,7 +277,7 @@ func (s *probeSet) Snapshot() []health.Entrypoint {
 			if order != nil {
 				i = order[pos]
 			}
-			if g.probes[i].when == gwconfig.BindingWhenSubagent {
+			if g.probes[i].when != "" {
 				continue
 			}
 			if active < 0 {
@@ -339,9 +339,9 @@ func probePriorityOrder(probes []*bindingProbe, hasProbe bool) []int {
 	var condProbed, condPlain, plainProbed, plainPlain []int
 	for i, p := range probes {
 		switch {
-		case p.when == gwconfig.BindingWhenSubagent && p.command != "":
+		case p.when != "" && p.command != "":
 			condProbed = append(condProbed, i)
-		case p.when == gwconfig.BindingWhenSubagent:
+		case p.when != "":
 			condPlain = append(condPlain, i)
 		case p.command != "":
 			plainProbed = append(plainProbed, i)
@@ -359,7 +359,7 @@ func probePriorityOrder(probes []*bindingProbe, hasProbe bool) []int {
 // hasConditioned reports whether any binding declares a traffic class.
 func hasConditioned(probes []*bindingProbe) bool {
 	for _, p := range probes {
-		if p.when == gwconfig.BindingWhenSubagent {
+		if p.when != "" {
 			return true
 		}
 	}
