@@ -261,12 +261,12 @@ git commit -m "feat(rewriter): shape context-overflow errors for the inbound pro
 ```
 
 **Implementation record:**
-- Date/status:
-- Repository + commit:
-- Files changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-11-27, complete.
+- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Files changed: `internal/rewriter/overflow.go`, `internal/rewriter/overflow_test.go`, `internal/rewriter/rewriter.go`, `internal/rewriter/rewriter_test.go`.
+- Tests/commands and results: `GOWORK=off go test ./internal/rewriter -run 'TestShapeOverflow|TestRewriteShapesContextOverflow' -count=1` PASS; `GOWORK=off go test ./internal/rewriter ./internal/gateway -count=1` PASS.
+- Review findings and fixes: the first wiring assigned `res.Data = shapeOverflow(...)` unconditionally and cleared every non-overflow response; it now assigns only when the shaper returns non-nil. The classifier rejects byte-cap 413s, rate limits and non-error envelopes; a successful reply quoting "context window" is not rewritten.
+- Deferred items/limitations: SSE error frames are not shaped (the plan shapes non-stream JSON only); the HTTP status passes through, so a 413 keeps its status while the body carries the client's trigger fields.
 
 ---
 

@@ -135,6 +135,11 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 	if isRequest && !isCountTokensURI(meta.URI) {
 		res.Data = r.clampRequestEffort(meta, res.Data, ceiling, clientEffort)
 	}
+	if strings.EqualFold(meta.Direction, "response") && meta.SSEPhase == "" {
+		if shaped := shapeOverflow(res.Data, inbound, r.opts.ContextLimit); shaped != nil {
+			res.Data = shaped
+		}
+	}
 	if strings.EqualFold(meta.Direction, "request") && r.opts.MaxOutputTokens > 0 && !isCountTokensURI(meta.URI) {
 		clamped, err := clampMaxTokens(res.Data, r.opts.Protocol, r.opts.MaxOutputTokens)
 		if err != nil {

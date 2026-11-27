@@ -503,3 +503,29 @@ func TestIsCountTokensURI(t *testing.T) {
 		}
 	}
 }
+
+func TestRewriteShapesContextOverflow(t *testing.T) {
+	rw := New(engine.New(engine.Options{}), Options{Protocol: "openai", ContextLimit: 131072})
+	meta := corerewriter.MetadataRewriteOption(map[string]any{
+		"sid": "sid-overflow", "direction": "response", "uri": "/v1/messages",
+	})
+
+	body := []byte(`{"error":{"message":"This model's maximum context length is 8192 tokens.","type":"invalid_request_error","code":"context_length_exceeded"}}`)
+	got, err := rw.Rewrite(context.Background(), body, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: This model's maximum context length is 8192 tokens. (model context: 131072 tokens)"}}`
+	if string(got) != want {
+		t.Fatalf("shaped body = %s, want %s", got, want)
+	}
+
+	rate := []byte(`{"error":{"message":"rate limit exceeded","type":"rate_limit_error"}}`)
+	got, err = rw.Rewrite(context.Background(), rate, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(rate) {
+		t.Fatalf("rate-limit body = %s, want it unchanged", got)
+	}
+}
