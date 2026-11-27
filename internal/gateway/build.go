@@ -798,6 +798,7 @@ func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target 
 		Node:            n.ID,
 		TargetModel:     target.targetModel,
 		MaxOutputTokens: target.maxOutputTokens,
+		ContextLimit:    target.contextLimit,
 		UpstreamEfforts: target.efforts,
 		Sink:            facts,
 		Capture:         captureMgr,

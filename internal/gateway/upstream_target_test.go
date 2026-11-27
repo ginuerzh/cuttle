@@ -183,6 +183,23 @@ func TestCompileNodeTargetsCarriesEfforts(t *testing.T) {
 	}
 }
 
+func TestCompileNodeTargetsCarriesContextLimit(t *testing.T) {
+	p := gwconfig.Provider{ID: "p1", Name: "p1", Type: "generic", Chat: "https://gw.example/v1", Anthropic: "https://gw.example/anthropic"}
+	n := gwconfig.Node{ID: "n1", Name: "n1", Provider: "p1", Model: "glm-5.3"}
+	catalog := catalogInfo{"p1": {"glm-5.3": {Context: 131072}}}
+
+	targets, err := compileNodeTargets(p, n, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := targets.defaultTarget.contextLimit; got != 131072 {
+		t.Fatalf("default context = %d, want 131072", got)
+	}
+	if got := targets.variants[provider.Anthropic].contextLimit; got != 131072 {
+		t.Fatalf("anthropic variant context = %d, want 131072", got)
+	}
+}
+
 func TestCompileNodeTargetsCarriesCatalogCap(t *testing.T) {
 	p := gwconfig.Provider{ID: "p1", Name: "p1", Type: "generic", Chat: "https://gw.example/v1", Anthropic: "https://gw.example/anthropic"}
 	n := gwconfig.Node{ID: "n1", Name: "n1", Provider: "p1", Model: "glm-5.3"}

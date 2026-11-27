@@ -45,6 +45,25 @@ func TestFetchCatalogInfoCollectsEfforts(t *testing.T) {
 	}
 }
 
+func TestFetchCatalogInfoCollectsContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"glm-5.3","limit":{"context":131072}}]}`)
+	}))
+	defer srv.Close()
+
+	cfg := &gwconfig.Config{
+		Providers: []gwconfig.Provider{{ID: "p1", Name: "p1", Type: "generic", Chat: srv.URL}},
+		Nodes:     []gwconfig.Node{{ID: "n1", Name: "n1", Provider: "p1", Model: "glm-5.3"}},
+	}
+	got, ok := fetchCatalogInfo(context.Background(), cfg, xlogger.Nop())["p1"]["glm-5.3"]
+	if !ok {
+		t.Fatal("model with only a context limit is missing from catalog info")
+	}
+	if got.Context != 131072 || got.Output != 0 || got.Efforts != nil {
+		t.Fatalf("catalog = %+v, want context 131072 and nothing else", got)
+	}
+}
+
 func TestFetchCatalogInfoKeepsEffortsWithoutOutput(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"glm-5.3","effort":{"supported_levels":["low","xhigh"]}}]}`)

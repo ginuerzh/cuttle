@@ -22,14 +22,16 @@ var errModelDisabled = errors.New("target model is disabled")
 // upstreamTarget is the result of compiling one route against one provider: a
 // single base URL, wire API and provider model. A route has exactly one
 // target, so its URL rewrites stay static. maxOutputTokens is the catalog cap
-// for the target model, or 0 when no cap is available. efforts carries the
-// target model's catalog effort tiers; nil means no metadata was reported.
+// for the target model, or 0 when no cap is available. contextLimit is the
+// catalog context window, or 0 when the listing reported none. efforts carries
+// the target model's catalog effort tiers; nil means no metadata was reported.
 type upstreamTarget struct {
 	baseURL         string
 	api             provider.API
 	targetModel     string
 	auth            gwconfig.Auth
 	maxOutputTokens int
+	contextLimit    int
 	efforts         []string
 }
 
@@ -59,7 +61,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 	}
 
 	if pinned := strings.TrimSpace(n.API); pinned != "" {
-		target, err := compileTarget(prov, p, n, info.Output, info.Efforts, provider.API(pinned))
+		target, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, provider.API(pinned))
 		if err != nil {
 			return nodeTargets{}, err
 		}
@@ -70,7 +72,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 	if err != nil {
 		return nodeTargets{}, err
 	}
-	def, err := compileTarget(prov, p, n, info.Output, info.Efforts, api)
+	def, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, api)
 	if err != nil {
 		return nodeTargets{}, err
 	}
@@ -85,7 +87,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 		if len(model.APIs) > 0 && !containsAPI(model.APIs, inbound) {
 			continue
 		}
-		target, err := compileTarget(prov, p, n, info.Output, info.Efforts, inbound)
+		target, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, inbound)
 		if err != nil {
 			return nodeTargets{}, err
 		}
@@ -98,7 +100,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 }
 
 // compileTarget builds one concrete upstream target for api.
-func compileTarget(prov provider.Provider, _ gwconfig.Provider, n gwconfig.Node, maxOutputTokens int, efforts []string, api provider.API) (upstreamTarget, error) {
+func compileTarget(prov provider.Provider, _ gwconfig.Provider, n gwconfig.Node, maxOutputTokens, contextLimit int, efforts []string, api provider.API) (upstreamTarget, error) {
 	baseURL, ok := prov.BaseURL(api)
 	if !ok {
 		return upstreamTarget{}, fmt.Errorf("node %q: API %q has no base URL", n.Name, api)
@@ -109,6 +111,7 @@ func compileTarget(prov provider.Provider, _ gwconfig.Provider, n gwconfig.Node,
 		targetModel:     strings.TrimSpace(n.Model),
 		auth:            prov.Auth(api),
 		maxOutputTokens: maxOutputTokens,
+		contextLimit:    contextLimit,
 		efforts:         efforts,
 	}, nil
 }

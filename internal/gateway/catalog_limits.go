@@ -20,12 +20,13 @@ import (
 // A nil Efforts slice means the listing reported no effort metadata.
 type catalogModel struct {
 	Output  int
+	Context int
 	Efforts []string
 }
 
 // catalogInfo maps a provider ID to the catalog metadata of each of its models.
-// A missing entry means the listing reported neither an output limit nor effort
-// metadata.
+// A missing entry means the listing reported no output limit, context window or
+// effort metadata.
 type catalogInfo map[string]map[string]catalogModel
 
 type catalogRequest struct {
@@ -137,10 +138,10 @@ func fetchCatalogRequest(ctx context.Context, request catalogRequest) (map[strin
 			continue
 		}
 		known[modelID] = true
-		if m.Output <= 0 && m.Efforts == nil {
+		if m.Output <= 0 && m.Context <= 0 && m.Efforts == nil {
 			continue
 		}
-		info[modelID] = catalogModel{Output: m.Output, Efforts: slices.Clone(m.Efforts)}
+		info[modelID] = catalogModel{Output: m.Output, Context: m.Context, Efforts: slices.Clone(m.Efforts)}
 	}
 	missing := make([]string, 0)
 	for modelID := range request.models {

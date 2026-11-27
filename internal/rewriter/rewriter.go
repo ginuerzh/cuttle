@@ -38,6 +38,8 @@ type Options struct {
 	TargetModel string
 	// MaxOutputTokens caps oversized output-token fields on requests; 0 disables it.
 	MaxOutputTokens int
+	// ContextLimit is the target model's catalog context window; 0 means unknown.
+	ContextLimit int
 	// UpstreamEfforts lists the effort levels the target model accepts; nil
 	// means the catalog reported no level metadata.
 	UpstreamEfforts []string
