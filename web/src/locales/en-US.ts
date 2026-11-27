@@ -197,6 +197,7 @@ export const enUS: Record<string, string> = {
   '流式': 'Streaming',
   '是': 'Yes',
   '子代理': 'Subagent',
+  '上下文压缩': 'Context compaction',
   '标记来源': 'Marker source',
   '否': 'No',
   '仅错误': 'Errors only',

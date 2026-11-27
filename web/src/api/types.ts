@@ -171,7 +171,7 @@ export interface EntrypointRoute {
   /** Route id this binding points at; it is never a display name. */
   route: string;
   /** Traffic class this binding serves; absent means any request. */
-  when?: '' | 'subagent';
+  when?: '' | 'subagent' | 'compact';
   /** Optional eligibility probe; absent means the binding only serves when every probe fails. */
   probe?: RouteBindingProbe;
 }

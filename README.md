@@ -1218,10 +1218,10 @@ that legitimately sends no marker also reads `regressed`; the marker is expected
 only for agent clients. An unparsable `from`/`to` is a `400`. This endpoint is
 observation only and never changes a routing decision.
 
-### Routing subagents separately
+### Routing subagents and compaction separately
 
-A route binding may carry `when: subagent`. The value is the only non-empty one;
-a binding without it serves every request.
+A route binding may carry `when: subagent` or `when: compact`; a binding without
+it serves every request.
 
 ```yaml
 entrypoints:
@@ -1229,15 +1229,29 @@ entrypoints:
     name: claude
     match: [claude-*]
     routes:
-      - route: r_worker          # subagents
+      - route: r_compact        # the agent's own summarize call
+        when: compact
+      - route: r_worker         # subagents
         when: subagent
-      - route: r_lead            # everything else, and the fallback
+      - route: r_lead           # everything else, and the fallback
 ```
 
-Selection: conditioned bindings are tried before unconditional ones, and inside
-each tier probed bindings come before probe-less ones (the existing rule). So a
-subagent request takes its own binding whenever that binding is eligible, and
-everything else takes an unconditional binding. A conditioned binding whose
+`when: compact` matches the agent's own conversation-compaction request, not a
+normal turn: Codex marks it with `x-openai-subagent: compact`, DSH with
+`x-deepseek-harness-compact`, and the prompt-based agents (Claude Code, OpenCode,
+Pi, Gemini CLI, Qwen Code, Kimi Code, Alma, …) are recognized by their
+compaction system prompt or last-user ask. A compaction request is as large as
+the whole conversation, so give this binding a route whose model has room for it
+and whose price you are happy to pay for one call. Body matching reads at most
+x's 1 MiB matcher prefix, so a very large history can lose the tail; the system
+prompt is the reliable signal.
+
+Selection: conditioned bindings (both classes) are tried before unconditional
+ones, and inside each tier probed bindings come before probe-less ones (the
+existing rule). The two classes share the tier and are ordered by configuration:
+put `compact` first if a subagent may compact. So a subagent request takes its
+own binding whenever that binding is eligible, and everything else takes an
+unconditional binding. A conditioned binding whose
 probe is ineligible hands its traffic to an unconditional binding; a conditioned
 binding whose **route builds to zero nodes** still answers 502 — the same as a
 probed binding today — so check the route before switching a class onto it.

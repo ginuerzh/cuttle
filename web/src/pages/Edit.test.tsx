@@ -150,6 +150,12 @@ describe('entrypointBindingInputs', () => {
     ]);
     expect(entrypointBindingInputs(undefined, existing)).toEqual([]);
   });
+
+  it('keeps a compact class on the row', () => {
+    expect(entrypointBindingInputs([{ route: 'r_0000000002', when: 'compact' }], existing)).toEqual([
+      { route: 'r_0000000002', when: 'compact' },
+    ]);
+  });
 });
 
 describe('withBindingProbe', () => {

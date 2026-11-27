@@ -428,9 +428,9 @@ git commit -m "feat(web): edit when: compact bindings"
 ```
 
 **Implementation record:**
-- Date/status:
-- Repository + commit:
-- Files changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-11-27, complete.
+- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Files changed: `web/src/api/types.ts`, `web/src/pages/Edit.tsx`, `web/src/locales/en-US.ts`, `web/src/pages/Edit.test.tsx`, `web/src/pages/Entrypoints.test.tsx`, `README.md`, `AGENTS.md`.
+- Tests/commands and results: `npm test -- --run` PASS (51 files, 509 tests); `npx tsc --noEmit` clean; `npm run build` PASS; `GOWORK=off go build ./... && go vet ./... && go test ./... -count=1` PASS.
+- Review findings and fixes: both row conversions now preserve either non-empty class instead of only `subagent`; the select offers both. The health payload's `when` type is the same union.
+- Deferred items/limitations: no browser visual check and no jsdom click on the new option (the antd Select is not driven in tests); coverage is the row helper, the reorder/delete test and TypeScript. A compact binding whose route has a smaller window than the compaction request is not rejected at save time.

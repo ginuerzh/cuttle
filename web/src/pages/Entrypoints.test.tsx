@@ -153,4 +153,15 @@ describe('binding class', () => {
     };
     expect(reorderEntrypoints(e.routes ?? [], 1, 0)[0].when).toBe('subagent');
   });
+
+  it('keeps the compact class through a reorder', () => {
+    const e: Entrypoint = {
+      id: 'e_0000000001', name: 'claude', match: ['*'],
+      routes: [
+        { route: 'r_0000000001', when: 'compact' },
+        { route: 'r_0000000002' },
+      ],
+    };
+    expect(reorderEntrypoints(e.routes ?? [], 0, 1).map((b) => b.when ?? '')).toEqual(['', 'compact']);
+  });
 });

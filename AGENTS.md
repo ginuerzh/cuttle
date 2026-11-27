@@ -86,8 +86,8 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   matching request fails with a 5xx (x returns 502 for the zero-node hop) and is
   recorded as unrouted. `*` is an explicit catch-all.
 - A binding is `{route, probe?, when?}` and holds a route id, never a display
-  name. `when` is either empty or `subagent`; it restricts the binding to one
-  traffic class. Bindings are inline config: they have no id and are never
+  name. `when` is empty, `subagent` or `compact`; it restricts the binding to
+  one traffic class. Bindings are inline config: they have no id and are never
   addressable through an API path. Duplicate route ids inside one entrypoint
   are rejected.
 - Selection priority is by category, then by order: probed bindings are tried
@@ -138,13 +138,20 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   paths never affect either, they only select the upstream wire API inside a
   matched entrypoint. There is no host matching and no client-model
   pass-through.
-- Binding choice consults the subagent marker table in `internal/agent` in
-  addition to probe eligibility. A binding may carry `when: subagent` (the only
-  non-empty value); it then serves only requests carrying one of the marker
-  headers (`x-claude-code-agent-id`, `x-parent-session-id`,
-  `x-openai-subagent`), and every other request uses the bindings without
-  `when`. The rule is generated from the same table `stats` uses to record the
-  class, so the decision and the record cannot drift.
+- Binding choice consults the tables in `internal/agent` in addition to probe
+  eligibility. A binding may carry `when: subagent`: it then serves only
+  requests carrying one of the marker headers (`x-claude-code-agent-id`,
+  `x-parent-session-id`, `x-openai-subagent`), and every other request uses the
+  bindings without `when`. A binding may carry `when: compact`: it then serves
+  an agent's own conversation compaction — Codex's `x-openai-subagent: compact`,
+  DSH's `x-deepseek-harness-compact`, or a known compaction prompt in the
+  system prompt, last user message, or Responses input. Both classes share the
+  conditioned tier and are ordered by configuration; put `compact` first when a
+  subagent can compact. The rules are generated from the same tables `stats`
+  uses to record the class, so the decision and the record cannot drift. Body
+  matching sees x's matcher body prefix (1 MiB by default), not the whole
+  request: a history larger than that can lose the tail, and a client not in the
+  prompt table is not classified.
 - The class tier outranks the probe tier: `bindingOrder` feeds conditioned
   bindings before unconditional ones, and `probePriorityOrder` mirrors it so the
   health payload cannot disagree with the data plane. Inside each tier the
