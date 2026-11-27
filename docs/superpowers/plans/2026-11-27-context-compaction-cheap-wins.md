@@ -128,7 +128,7 @@ git commit -m "feat(gateway): carry the catalog context limit into the target"
 
 **Implementation record:**
 - Date/status: 2026-11-27, complete.
-- Repository + commit: cuttle; this commit (recorded again with its SHA in the follow-up docs commit).
+- Repository + commit: cuttle `55d93fc1`.
 - Files changed: `internal/gateway/catalog_limits.go`, `internal/gateway/upstream.go`, `internal/gateway/build.go`, `internal/rewriter/rewriter.go`, `internal/gateway/catalog_limits_test.go`, `internal/gateway/upstream_target_test.go`.
 - Tests/commands and results: `GOWORK=off go test ./internal/gateway -run 'TestFetchCatalogInfo|TestCompileNodeTargets' -count=1` PASS; `GOWORK=off go test ./internal/gateway ./internal/rewriter -count=1` PASS.
 - Review findings and fixes: a model that reports only a context window was previously skipped by `fetchCatalogRequest`; the skip condition now includes `Context`. `compileTarget` gained `contextLimit` and all three call sites pass `info.Context`.
@@ -262,7 +262,7 @@ git commit -m "feat(rewriter): shape context-overflow errors for the inbound pro
 
 **Implementation record:**
 - Date/status: 2026-11-27, complete.
-- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Repository + commit: cuttle `192b33ba`.
 - Files changed: `internal/rewriter/overflow.go`, `internal/rewriter/overflow_test.go`, `internal/rewriter/rewriter.go`, `internal/rewriter/rewriter_test.go`.
 - Tests/commands and results: `GOWORK=off go test ./internal/rewriter -run 'TestShapeOverflow|TestRewriteShapesContextOverflow' -count=1` PASS; `GOWORK=off go test ./internal/rewriter ./internal/gateway -count=1` PASS.
 - Review findings and fixes: the first wiring assigned `res.Data = shapeOverflow(...)` unconditionally and cleared every non-overflow response; it now assigns only when the shaper returns non-nil. The classifier rejects byte-cap 413s, rate limits and non-error envelopes; a successful reply quoting "context window" is not rewritten.
@@ -374,7 +374,7 @@ git commit -m "feat(gateway): route compaction requests with when: compact"
 
 **Implementation record:**
 - Date/status: 2026-11-27, complete.
-- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Repository + commit: cuttle `2468daed`.
 - Files changed: `internal/agent/compaction.go`, `internal/agent/compaction_test.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/gateway/build.go`, `internal/gateway/bindingprobe.go`, `internal/gateway/bindings_test.go`, `internal/gateway/entrypoint_e2e_test.go`.
 - Tests/commands and results: `GOWORK=off go test ./internal/agent -run TestCompactionRuleMatchesKnownSignals -count=1` PASS; `GOWORK=off go test ./internal/config -run 'TestValidateUnknownWhen|TestValidateCompactWhen' -count=1` PASS; `GOWORK=off go test ./internal/gateway -run 'TestBindingOrderClassTier|TestEntrypointCompactBinding' -count=1` PASS; full gate `GOWORK=off go build ./... && go vet ./... && go test ./... -count=1` PASS.
 - Review findings and fixes: the e2e test proved the matcher sees the request body through x's node prefix; no extra body-size plumbing was needed. The conditioned tier now treats every non-empty `when` the same, so compact and subagent bindings are ordered by configuration; the class helper and health `Active`/`Fallback` logic were generalized from `== subagent` to `!= ""`.
@@ -429,7 +429,7 @@ git commit -m "feat(web): edit when: compact bindings"
 
 **Implementation record:**
 - Date/status: 2026-11-27, complete.
-- Repository + commit: cuttle; this commit (SHA recorded in the follow-up docs commit).
+- Repository + commit: cuttle `2a040dd6`.
 - Files changed: `web/src/api/types.ts`, `web/src/pages/Edit.tsx`, `web/src/locales/en-US.ts`, `web/src/pages/Edit.test.tsx`, `web/src/pages/Entrypoints.test.tsx`, `README.md`, `AGENTS.md`.
 - Tests/commands and results: `npm test -- --run` PASS (51 files, 509 tests); `npx tsc --noEmit` clean; `npm run build` PASS; `GOWORK=off go build ./... && go vet ./... && go test ./... -count=1` PASS.
 - Review findings and fixes: both row conversions now preserve either non-empty class instead of only `subagent`; the select offers both. The health payload's `when` type is the same union.
