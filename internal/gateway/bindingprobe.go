@@ -441,13 +441,7 @@ func (p *bindingProbe) run(ctx context.Context) {
 
 	name, args := shellCmd(p.command)
 	cmd := exec.CommandContext(runCtx, name, args...)
-	cmd.Env = append(os.Environ(),
-		"CUTTLE_ENTRYPOINT_ID="+p.entrypointID,
-		"CUTTLE_ENTRYPOINT_NAME="+p.entrypointName,
-		"CUTTLE_ROUTE_ID="+p.routeID,
-		"CUTTLE_ROUTE_NAME="+p.routeName,
-		"CUTTLE_BINDING_INDEX="+strconv.Itoa(p.index),
-	)
+	cmd.Env = p.probeEnv()
 	cmd.WaitDelay = probeWaitDelay
 	// A probe is a shell that may start a pipeline: cancelling the timeout must
 	// kill every process the command spawned, not just the shell.
@@ -549,3 +543,32 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func (b *cappedBuffer) String() string { return b.buf.String() }
+
+// probeEnvAllowlist limits inherited process environment variables so secrets
+// such as CUTTLE_ADMIN_PASSWORD or provider API keys are never exposed to
+// probe subprocesses.
+var probeEnvAllowlist = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "SHELL",
+	"TMPDIR", "TEMP", "TMP", "TZ", "LANG", "LC_ALL", "LC_CTYPE",
+	"SSL_CERT_FILE", "SSL_CERT_DIR",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+	"http_proxy", "https_proxy", "no_proxy",
+	"SYSTEMROOT", "SystemRoot", "COMSPEC", "ComSpec", "PATHEXT", "WINDIR",
+	"USERPROFILE", "APPDATA", "LOCALAPPDATA",
+}
+
+func (p *bindingProbe) probeEnv() []string {
+	env := make([]string, 0, len(probeEnvAllowlist)+5)
+	for _, key := range probeEnvAllowlist {
+		if val, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+val)
+		}
+	}
+	return append(env,
+		"CUTTLE_ENTRYPOINT_ID="+p.entrypointID,
+		"CUTTLE_ENTRYPOINT_NAME="+p.entrypointName,
+		"CUTTLE_ROUTE_ID="+p.routeID,
+		"CUTTLE_ROUTE_NAME="+p.routeName,
+		"CUTTLE_BINDING_INDEX="+strconv.Itoa(p.index),
+	)
+}

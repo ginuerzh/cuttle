@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ginuerzh/cuttle/internal/config"
@@ -17,6 +19,10 @@ const (
 	sessionCookie = "cuttle_session"
 	csrfCookie    = "cuttle_csrf"
 	csrfHeader    = "X-CSRF-Token"
+
+	loginRateWindow     = time.Minute
+	loginRateMaxFails   = 10
+	loginRateMaxTracked = 1024
 )
 
 func newToken(n int) string {
@@ -33,7 +39,92 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func isHTTPSRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := r.Header.Get("X-Forwarded-Proto")
+	if i := strings.IndexByte(proto, ','); i >= 0 {
+		proto = proto[:i]
+	}
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
+func loginClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
+}
+
+func (s *Server) loginRateLimited(ip string, now time.Time) bool {
+	cutoff := now.Add(-loginRateWindow)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loginAttempts == nil {
+		return false
+	}
+	attempts := pruneTimestamps(s.loginAttempts[ip], cutoff)
+	if len(attempts) == 0 {
+		delete(s.loginAttempts, ip)
+		return false
+	}
+	s.loginAttempts[ip] = attempts
+	return len(attempts) >= loginRateMaxFails
+}
+
+func (s *Server) recordLoginFailure(ip string, now time.Time) {
+	cutoff := now.Add(-loginRateWindow)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loginAttempts == nil {
+		s.loginAttempts = make(map[string][]time.Time)
+	}
+	if len(s.loginAttempts) >= loginRateMaxTracked {
+		for k, v := range s.loginAttempts {
+			if kept := pruneTimestamps(v, cutoff); len(kept) == 0 {
+				delete(s.loginAttempts, k)
+			} else {
+				s.loginAttempts[k] = kept
+			}
+		}
+		if len(s.loginAttempts) >= loginRateMaxTracked {
+			return
+		}
+	}
+	attempts := pruneTimestamps(s.loginAttempts[ip], cutoff)
+	s.loginAttempts[ip] = append(attempts, now)
+}
+
+func (s *Server) clearLoginFailures(ip string) {
+	s.mu.Lock()
+	delete(s.loginAttempts, ip)
+	s.mu.Unlock()
+}
+
+func pruneTimestamps(ts []time.Time, cutoff time.Time) []time.Time {
+	if len(ts) == 0 {
+		return nil
+	}
+	i := 0
+	for i < len(ts) && !ts[i].After(cutoff) {
+		i++
+	}
+	if i == len(ts) {
+		return nil
+	}
+	return ts[i:]
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	ip := loginClientIP(r)
+	if s.loginRateLimited(ip, now) {
+		writeError(w, http.StatusTooManyRequests, "too many login attempts")
+		return
+	}
+
 	var in struct {
 		Password string `json:"password"`
 		Remember bool   `json:"remember"`
@@ -43,10 +134,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.passwordHash == "" || !config.VerifyPassword(s.passwordHash, in.Password) {
+	s.mu.Lock()
+	hash := s.passwordHash
+	s.mu.Unlock()
+
+	if hash == "" || !config.VerifyPassword(hash, in.Password) {
+		s.recordLoginFailure(ip, now)
 		writeError(w, http.StatusUnauthorized, "invalid password")
 		return
 	}
+	s.clearLoginFailures(ip)
 
 	token := newToken(32)
 	csrf := newToken(32)
@@ -55,7 +152,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if in.Remember {
 		ttl = s.rememberTTL
 	}
-	expires := time.Now().Add(ttl)
+	expires := now.Add(ttl)
 	// A non-remembered session is a browser-session cookie (MaxAge 0); a
 	// remembered one survives both browser restarts and cuttle restarts.
 	maxAge := 0
@@ -64,6 +161,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	for k, exp := range s.sessions {
+		if now.After(exp) {
+			delete(s.sessions, k)
+		}
+	}
 	s.sessions[hashToken(token)] = expires
 	s.mu.Unlock()
 
@@ -73,13 +175,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	secure := isHTTPSRequest(r)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge,
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: maxAge,
 	})
 	http.SetCookie(w, &http.Cookie{
 		Name: csrfCookie, Value: csrf, Path: "/",
-		SameSite: http.SameSiteLaxMode, MaxAge: maxAge,
+		Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: maxAge,
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -97,8 +200,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	secure := isHTTPSRequest(r)
 	for _, name := range []string{sessionCookie, csrfCookie} {
-		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1})
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", Secure: secure, MaxAge: -1})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -418,6 +418,7 @@ func TestEventsClosesOnServerClose(t *testing.T) {
 
 func TestEventsClosesWhenSessionExceedsMaxAge(t *testing.T) {
 	s, _, ts := newEventsAdmin(t)
+	s.wsMaxAge = 50 * time.Millisecond
 	client, _ := login(t, ts.URL)
 	conn, _, err := dialEvents(t, ts.URL, client.Jar, "?range=1h", ts.URL)
 	if err != nil {
@@ -425,7 +426,6 @@ func TestEventsClosesWhenSessionExceedsMaxAge(t *testing.T) {
 	}
 	defer conn.Close()
 	readSnapshot(t, conn)
-	s.wsMaxAge = 50 * time.Millisecond
 	expectClosed(t, conn)
 }
 

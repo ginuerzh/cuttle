@@ -43,7 +43,8 @@ type Server struct {
 
 	mu           sync.Mutex
 	cfg          *config.Config
-	sessions     map[string]time.Time
+	sessions      map[string]time.Time
+	loginAttempts map[string][]time.Time
 	probes       map[string]probeResult
 	stats        *stats.Store
 	capture      *capture.Manager
@@ -94,6 +95,7 @@ func New(cfgPath string, cfg *config.Config, r Reloader, log logger.Logger) *Ser
 		rememberTTL:    rememberTTL,
 		cfg:            cfg,
 		sessions:       make(map[string]time.Time),
+		loginAttempts:  make(map[string][]time.Time),
 		probes:         make(map[string]probeResult),
 		usageCache:     make(map[string]usageCacheEntry),
 		modelsCache:    make(map[string]modelsCacheEntry),

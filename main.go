@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ginuerzh/cuttle/internal/admin"
 	"github.com/ginuerzh/cuttle/internal/bootstrap"
@@ -101,7 +102,11 @@ func run(args []string) error {
 			return err
 		}
 		adm = admin.New(res.ConfigPath, cfg, gw, log)
-		adminSrv = &http.Server{Handler: adm.Handler()}
+		adminSrv = &http.Server{
+			Handler:           adm.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
 		probeCtx, probeCancel := context.WithCancel(context.Background())
 		defer probeCancel()
 		adm.StartProbes(probeCtx)
@@ -120,7 +125,9 @@ func run(args []string) error {
 			adm.Close()
 		}
 		if adminSrv != nil {
-			adminSrv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = adminSrv.Shutdown(ctx)
 		}
 	}()
 
