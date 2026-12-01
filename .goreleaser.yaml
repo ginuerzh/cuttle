@@ -44,7 +44,9 @@ archives:
       group: root
       owner: root
     files:
+      - LICENSE
       - README.md
+      - README_ZH.md
       - DOCKER.md
       - example.yaml
 
