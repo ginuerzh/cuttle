@@ -9,7 +9,7 @@ import (
 )
 
 func TestLoginRateLimiting(t *testing.T) {
-	srv, _ := newTestServer(t)
+	srv, _, _, _ := newTestAdmin(t)
 	h := srv.Handler()
 
 	for i := 0; i < loginRateMaxFails; i++ {
@@ -41,7 +41,7 @@ func TestLoginRateLimiting(t *testing.T) {
 }
 
 func TestLoginSecureCookieFollowsHTTPS(t *testing.T) {
-	srv, _ := newTestServer(t)
+	srv, _, _, _ := newTestAdmin(t)
 	h := srv.Handler()
 
 	httpReq := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"password":"pass"}`))
@@ -75,7 +75,7 @@ func TestLoginSecureCookieFollowsHTTPS(t *testing.T) {
 }
 
 func TestLoginPrunesExpiredSessions(t *testing.T) {
-	srv, _ := newTestServer(t)
+	srv, _, _, _ := newTestAdmin(t)
 	srv.mu.Lock()
 	srv.sessions["expired-token"] = time.Now().Add(-time.Minute)
 	srv.sessions["active-token"] = time.Now().Add(time.Hour)
