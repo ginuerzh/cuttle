@@ -63,15 +63,16 @@ func (p *baseProvider) Models(ctx context.Context) ([]Model, error) {
 				continue
 			}
 			m := Model{
-				ID:      item.ID,
-				Name:    item.Name,
-				Context: item.Context,
-				Input:   item.Input,
-				Output:  item.Output,
-				Inputs:  item.Inputs,
-				Outputs: item.Outputs,
-				Efforts: item.Efforts,
-				Price:   item.Price,
+				ID:            item.ID,
+				Name:          item.Name,
+				Context:       item.Context,
+				Input:         item.Input,
+				Output:        item.Output,
+				Inputs:        item.Inputs,
+				Outputs:       item.Outputs,
+				Efforts:       item.Efforts,
+				Price:         item.Price,
+				ResponsesOnly: item.ResponsesOnly,
 			}
 			if len(item.APIs) > 0 {
 				m.APIs = item.APIs
@@ -178,6 +179,7 @@ type modelItem struct {
 	Price          *Price
 	APIs           []API
 	EndpointsKnown bool
+	ResponsesOnly  bool
 }
 
 // catalogGet issues a catalog GET request at rawURL with the provider's
@@ -300,6 +302,27 @@ type openAIModelJSON struct {
 	Pricing          openAIPricingJSON           `json:"pricing"`
 	TopProvider      openAITopProviderJSON       `json:"top_provider"`
 	Endpoints        []string                    `json:"endpoints"`
+	// API and RecommendedAPI are the OpenCode catalogs' per-model wire API
+	// declaration. Only the key set of API is used: it is the only catalog
+	// signal that distinguishes a natively chat-served model from one shimmed
+	// to the Responses API.
+	API            openAIModelAPIKeys `json:"api"`
+	RecommendedAPI string             `json:"recommended_api"`
+}
+
+// openAIModelAPIKeys is the OpenCode catalog's per-model wire API map. Any shape
+// other than a JSON object leaves it empty, so a malformed block cannot fail the
+// whole catalog.
+type openAIModelAPIKeys map[string]json.RawMessage
+
+func (k *openAIModelAPIKeys) UnmarshalJSON(data []byte) error {
+	*k = nil
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil
+	}
+	*k = m
+	return nil
 }
 
 type openAIArchitectureJSON struct {
@@ -496,7 +519,28 @@ func (m openAIModelJSON) toItem() modelItem {
 	}
 	item.APIs = normalizeAPIs(item.APIs)
 	item.EndpointsKnown = len(m.Endpoints) > 0
+	item.ResponsesOnly = responsesOnlyAPI(m.API)
 	return item
+}
+
+// responsesOnlyAPI reports whether the catalog declares the Responses API as the
+// model's only text wire API. A model that also lists a chat-completions or
+// messages endpoint keeps its native server, so the OpenCode gateway does not
+// shim it and its native parameter support stands.
+func responsesOnlyAPI(keys openAIModelAPIKeys) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	if _, ok := keys["responses"]; !ok {
+		return false
+	}
+	if _, ok := keys["chat-completions"]; ok {
+		return false
+	}
+	if _, ok := keys["messages"]; ok {
+		return false
+	}
+	return true
 }
 
 func parseEfforts(raw json.RawMessage) []string {
@@ -711,4 +755,8 @@ func mergeModelMetadata(dst *Model, src Model) {
 	if dst.Price == nil {
 		dst.Price = src.Price
 	}
+	// One listing reporting the Responses-only declaration is enough: the other
+	// listing is the same catalog read through a different base URL and usually
+	// carries no wire-API metadata at all.
+	dst.ResponsesOnly = dst.ResponsesOnly || src.ResponsesOnly
 }

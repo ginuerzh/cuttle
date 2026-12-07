@@ -51,6 +51,11 @@ type Model struct {
 	Efforts   []string `json:"efforts,omitempty"`
 	Free      bool     `json:"free,omitempty"`
 	Price     *Price   `json:"price,omitempty"`
+	// ResponsesOnly reports that the catalog serves this model through the
+	// Responses API alone, with no native Chat or Anthropic endpoint. OpenCode
+	// shims a Chat request to Responses for these models and rejects fields the
+	// Responses API has no equivalent for, stop sequences being one of them.
+	ResponsesOnly bool `json:"responsesOnly,omitempty"`
 	// Disabled marks a model that local configuration disables. Catalog
 	// adapters never set it; the admin layer merges the provider override.
 	Disabled bool `json:"disabled,omitempty"`

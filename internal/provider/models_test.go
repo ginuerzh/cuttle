@@ -1114,6 +1114,71 @@ func TestMergeModelMetadataIntersectsEfforts(t *testing.T) {
 	}
 }
 
+func TestModelsResponsesOnlyFromCatalogAPI(t *testing.T) {
+	srv := newModelServer(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[
+			{"id":"responses-only","api":{"responses":{"base_url":"https://upstream/v1"}},"recommended_api":"responses"},
+			{"id":"chat-only","api":{"chat-completions":{}},"recommended_api":"chat-completions"},
+			{"id":"messages-and-chat","api":{"chat-completions":{},"messages":{}}},
+			{"id":"responses-and-chat","api":{"responses":{},"chat-completions":{}}},
+			{"id":"no-api-metadata"}
+		]}`)
+	})
+	p := mustProvider(t, config.Provider{
+		Name: "opencode-go",
+		Type: "opencode-go",
+		Chat: srv.URL + "/v1",
+	})
+
+	models, err := p.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"responses-only":     true,
+		"chat-only":          false,
+		"messages-and-chat":  false,
+		"responses-and-chat": false,
+		"no-api-metadata":    false,
+	}
+	for id, wantOnly := range want {
+		m, ok := findModel(models, id)
+		if !ok {
+			t.Fatalf("models = %+v, want %s", models, id)
+		}
+		if m.ResponsesOnly != wantOnly {
+			t.Errorf("%s: ResponsesOnly = %v, want %v", id, m.ResponsesOnly, wantOnly)
+		}
+	}
+}
+
+// A malformed api block must not fail the catalog or fabricate the signal.
+func TestModelsResponsesOnlyLenient(t *testing.T) {
+	srv := newModelServer(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[
+			{"id":"api-not-object","api":"responses"},
+			{"id":"api-null","api":null},
+			{"id":"api-empty","api":{}},
+			{"id":"api-embeddings","api":{"embeddings":{}}}
+		]}`)
+	})
+	p := mustProvider(t, config.Provider{
+		Name: "opencode-zen",
+		Type: "opencode-zen",
+		Chat: srv.URL + "/v1",
+	})
+
+	models, err := p.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range models {
+		if m.ResponsesOnly {
+			t.Errorf("%s: ResponsesOnly = true, want false", m.ID)
+		}
+	}
+}
+
 func TestModelsPopulatesEfforts(t *testing.T) {
 	srv := newModelServer(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"m","effort":{"supported_levels":["low","high","max"]}}]}`)
