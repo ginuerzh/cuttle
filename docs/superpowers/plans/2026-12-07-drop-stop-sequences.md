@@ -105,12 +105,22 @@ Add the raw fields to `openAIModelJSON`, derive `modelItem.ResponsesOnly` in `to
 - Produces: `catalogModel.ResponsesOnly bool` (populated from `provider.Model.ResponsesOnly`; the "no metadata" skip filter must include it, and `cloneCatalogModel` must copy it).
 - Produces: `upstreamTarget.responsesOnly bool`.
 
-- [ ] **Step 1: Write failing tests** — one that `fetchCatalogInfo` keeps a model whose only metadata is `responsesOnly`, and one that `compileNodeTargets` stores the flag on the default target and on protocol variants.
-- [ ] **Step 2: Run them red.**
-- [ ] **Step 3: Plumb the field** through `fetchCatalogRequest`, `cloneCatalogModel`, `compileNodeTargets`/`compileTarget` and any other `compileTarget` caller.
-- [ ] **Step 4: Run the `internal/gateway` package gate.**
+- [x] **Step 1: Write failing tests** — one that `fetchCatalogInfo` keeps a model whose only metadata is `responsesOnly`, and one that `compileNodeTargets` stores the flag on the default target and on protocol variants.
+- [x] **Step 2: Run them red.**
+- [x] **Step 3: Plumb the field** through `fetchCatalogRequest`, `cloneCatalogModel`, `compileNodeTargets`/`compileTarget` and any other `compileTarget` caller.
+- [x] **Step 4: Run the `internal/gateway` package gate.**
 
-**Implementation record — Task 2** _(fill in after the task)_
+**Implementation record — Task 2**
+
+- Date/status: 2026-12-07, DONE. `catalogModel.ResponsesOnly` survives the metadata filter and reaches `upstreamTarget.responsesOnly`; focused tests and the `internal/gateway` package gate pass.
+- Repository/commit: `cuttle` worktree `/root/code/go-gost/cuttle/.worktrees/fix-drop-stop` (branch `fix/drop-stop-sequences`), implementation commit `1a8a7ecd` (`feat(gateway): carry the Responses-only catalog fact to compiled targets`); this record lands in the following docs commit.
+- Files changed: `internal/gateway/catalog_limits.go` (`catalogModel.ResponsesOnly` documented, populated in `fetchCatalogRequest`, included in the "no metadata" skip filter); `internal/gateway/upstream.go` (`upstreamTarget.responsesOnly`, `compileTarget` now takes `catalogModel` instead of three positional metadata arguments and fills every catalog field from it); `internal/gateway/catalog_limits_test.go` (`TestFetchCatalogInfoKeepsResponsesOnlyModel`); `internal/gateway/upstream_target_test.go` (`TestCompileNodeTargetsCarriesResponsesOnly`); this plan.
+- Tests/commands and results:
+  - RED: `GOWORK=off go test ./internal/gateway -run 'TestFetchCatalogInfoKeepsResponsesOnlyModel|TestCompileNodeTargetsCarriesResponsesOnly' -count=1` → build failure, `catalogModel has no field or method ResponsesOnly`, `unknown field ResponsesOnly`, `upstreamTarget has no field or method responsesOnly`.
+  - GREEN: same command → PASS.
+  - Package gate: `GOWORK=off go build ./...` and `GOWORK=off go test ./internal/gateway -count=1` → `ok`, 12.1 s; `gofmt -l internal/gateway/` → no output; `GOWORK=off go vet ./internal/gateway` → no output.
+- Review findings and fixes: `cloneCatalogModel` copies the bool through the struct assignment, so no extra clone code was needed; `build.go` needed no change because `compileNodeTargets` already receives the compiled `catalogInfo`, and the narrower `compileTarget` signature removed the risk of passing the metadata fields out of order.
+- Deferred items/limitations: the flag is carried but nothing consumes it yet (Task 3 wires the rewriter). `responsesOnly` is copied to every protocol variant, including the Responses variant where it has no effect. No config, sibling repository, `go.mod` or `replace` changes.
 
 ---
 
