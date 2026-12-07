@@ -43,9 +43,13 @@ type Options struct {
 	// UpstreamEfforts lists the effort levels the target model accepts; nil
 	// means the catalog reported no level metadata.
 	UpstreamEfforts []string
-	Sink            Sink
-	Capture         *capture.Manager
-	Logger          logger.Logger
+	// DropStopSequences removes the request's stop-sequence field because the
+	// target model is served only through the Responses API, whose shim rejects
+	// it. It never affects response bodies or count_tokens requests.
+	DropStopSequences bool
+	Sink              Sink
+	Capture           *capture.Manager
+	Logger            logger.Logger
 }
 
 // Rewriter is an in-process core/rewriter.Rewriter backed by an engine.
@@ -154,6 +158,21 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			}).Debugf("clamp max tokens: %v", err)
 		} else {
 			res.Data = clamped
+		}
+	}
+	if strings.EqualFold(meta.Direction, "request") && r.opts.DropStopSequences && !isCountTokensURI(meta.URI) {
+		dropped, field := dropStopSequences(res.Data, r.opts.Protocol)
+		if field != "" {
+			res.Data = dropped
+			r.opts.Logger.WithFields(map[string]any{
+				"sid":      meta.SID,
+				"route":    r.opts.Route,
+				"node":     r.opts.Node,
+				"provider": r.opts.Provider,
+				"protocol": r.opts.Protocol,
+				"uri":      meta.URI,
+				"field":    field,
+			}).Debugf("drop %s: the target model is served through the Responses API", field)
 		}
 	}
 	r.captureRewrite(meta, original, res.Data, res, attempt)

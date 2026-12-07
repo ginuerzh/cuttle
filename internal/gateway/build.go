@@ -810,9 +810,13 @@ func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target 
 		MaxOutputTokens: target.maxOutputTokens,
 		ContextLimit:    target.contextLimit,
 		UpstreamEfforts: target.efforts,
-		Sink:            facts,
-		Capture:         captureMgr,
-		Logger:          log,
+		// The catalog's Responses-only declaration means the Chat or Anthropic
+		// endpoint is a shim that rejects stop sequences; drop them instead of
+		// failing the whole request upstream.
+		DropStopSequences: target.responsesOnly,
+		Sink:              facts,
+		Capture:           captureMgr,
+		Logger:            log,
 	})); err != nil {
 		return fmt.Errorf("register rewriter %s: %w", name, err)
 	}
