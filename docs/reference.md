@@ -1422,6 +1422,22 @@ values at or below the ceiling unchanged. When the client selected a level,
 statistics keep that client-selected level; the requested and effective levels
 of a clamp are only logged at debug.
 
+## Stop sequences
+
+Some upstreams serve a model only through the Responses API and shim their Chat
+and Anthropic endpoints onto it. Such a shim rejects the field outright —
+`400 stop: Responses does not support stop sequences` — which fails an otherwise
+valid request; Claude Code sends `stop_sequences` on its `max_tokens:64`
+side-channel request.
+
+Cuttle drops the field instead of failing when the target model's provider
+catalog declares the Responses API as its only wire API (an `api` object holding
+`responses` and neither `chat-completions` nor `messages`). A model with a native
+endpoint keeps it. Only request bodies are touched, only `stop` (Chat) and
+`stop_sequences` (Anthropic), and the drop is logged at `log.level: debug`.
+Upstreams that reject fields cuttle never adds (`n > 1`, `logprobs`) still fail,
+as before.
+
 ## Connection warming
 
 Claude Code sends `HEAD /api/hello` and `GET /api/hello` to
