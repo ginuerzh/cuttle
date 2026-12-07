@@ -136,12 +136,22 @@ Add the raw fields to `openAIModelJSON`, derive `modelItem.ResponsesOnly` in `to
 - Produces: `rewriter.Options.DropStopSequences bool`.
 - Produces: `func dropStopSequences(body []byte, protocol string) ([]byte, bool)` — deletes `stop` for `chat`, `stop_sequences` for `anthropic`, returns the body unchanged for any other protocol, invalid JSON, or when the field is absent.
 
-- [ ] **Step 1: Write failing unit tests** for the helper (chat/anthropic drop, gemini/responses untouched, absent field untouched, invalid JSON untouched) and one Rewrite-level test proving the flag drops the field on a request body while leaving it on a flagged-off rewriter.
-- [ ] **Step 2: Run them red.**
-- [ ] **Step 3: Implement the helper and wire the flag in `Rewrite`** after the max-tokens clamp, request direction only, skipping `count_tokens`; log at debug with `sid`/`route`/`node`/`field`.
-- [ ] **Step 4: Wire `registerRewriter`** from `target.responsesOnly` and run the `internal/rewriter` + `internal/gateway` gates.
+- [x] **Step 1: Write failing unit tests** for the helper (chat/anthropic drop, gemini/responses untouched, absent field untouched, invalid JSON untouched) and one Rewrite-level test proving the flag drops the field on a request body while leaving it on a flagged-off rewriter.
+- [x] **Step 2: Run them red.**
+- [x] **Step 3: Implement the helper and wire the flag in `Rewrite`** after the max-tokens clamp, request direction only, skipping `count_tokens`; log at debug with `sid`/`route`/`node`/`field`.
+- [x] **Step 4: Wire `registerRewriter`** from `target.responsesOnly` and run the `internal/rewriter` + `internal/gateway` gates.
 
-**Implementation record — Task 3** _(fill in after the task)_
+**Implementation record — Task 3**
+
+- Date/status: 2026-12-07, DONE. The helper, the `Options.DropStopSequences` flag, the `Rewrite` step and the `registerRewriter` wiring all land; rewriter and gateway gates pass.
+- Repository/commit: `cuttle` worktree `/root/code/go-gost/cuttle/.worktrees/fix-drop-stop` (branch `fix/drop-stop-sequences`), implementation commit `8e564ce8` (`fix(rewriter): drop stop sequences for Responses-only models`); this record lands in the following docs commit.
+- Files changed: created `internal/rewriter/stop_sequences.go` (`stopField`, `dropStopSequences`); created `internal/rewriter/stop_sequences_test.go` (10 helper subtests, 6 Rewrite-level subtests); `internal/rewriter/rewriter.go` (`Options.DropStopSequences` documented, request-direction step after the max-tokens clamp, debug log carrying `sid`/`route`/`node`/`provider`/`protocol`/`uri`/`field`); `internal/gateway/build.go` (`DropStopSequences: target.responsesOnly`); this plan.
+- Tests/commands and results:
+  - RED: `GOWORK=off go test ./internal/rewriter -run 'TestDropStopSequences|TestRewriteDropsStopSequences' -count=1` → build failure, `undefined: dropStopSequences` and `unknown field DropStopSequences in struct literal of type Options`.
+  - GREEN: same command → PASS (all helper and Rewrite subtests).
+  - Package gates: `GOWORK=off go test ./internal/rewriter ./internal/gateway -count=1` → `ok` / `ok` (12.2 s); `gofmt -l internal/rewriter internal/gateway` → no output after formatting; `GOWORK=off go vet ./internal/rewriter ./internal/gateway` → no output.
+- Review findings and fixes: the first Rewrite test passed for the wrong reason. `engine.Options.ResolveModel` returns the converter's protocol name, and `provider.Chat` must be mapped to `openai` exactly as `engineProtocol` does; passing `chat` made the engine fall back to an Anthropic conversion, so `stop` disappeared by conversion rather than by the new drop. Fixed by adding an explicit `engineProtocol` per case and by adding a *flag-off* case that asserts the converted body still carries `stop` — that case is what proves the drop, not the conversion.
+- Deferred items/limitations: the drop is unconditional per node (it does not inspect the response), so a model that gains a native chat endpoint keeps dropping until its catalog entry changes. Only `stop`/`stop_sequences` are dropped; `n > 1` and `logprobs` are also rejected by the shim but cuttle never synthesizes them (noted for Task 4's README text). No stats field records the drop; it is visible at `log.level: debug` only. No config, sibling repository, `go.mod` or `replace` changes.
 
 ---
 
