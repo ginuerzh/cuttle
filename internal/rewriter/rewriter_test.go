@@ -298,17 +298,19 @@ func TestRewriteCapturesOriginalEffort(t *testing.T) {
 
 func TestRewriteCapturesOriginalEffortOnEngineError(t *testing.T) {
 	capMgr := capture.NewManager(capture.Policy{Mode: "errors", MaxBytes: 1 << 20})
+	// Gemini client -> Responses upstream has no converter (Chat -> Responses
+	// is supported since converter v0.8.0), so the engine fails loudly.
 	eng := engine.New(engine.Options{ResolveModel: func(string, string) (string, string, string) {
-		return "deepseek-v4.1-flash", "responses", ""
+		return "subq-savant-1.4-free", "responses", ""
 	}})
 	rw := New(eng, Options{
 		Capture: capMgr, Protocol: "responses", Route: "r",
 		UpstreamEfforts: []string{"low", "high", "xhigh"},
 	})
-	body := []byte(`{"model":"claude-sonnet-5-5","reasoning_effort":"max","messages":[{"role":"user","content":"hi"}]}`)
+	body := []byte(`{"model":"claude-sonnet-5-5","contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"max"}}}`)
 	out, err := rw.Rewrite(context.Background(), body, requestMeta("/v1/chat/completions"))
 	if err == nil {
-		t.Fatal("Rewrite error = nil, want an unsupported chat-to-responses conversion error")
+		t.Fatal("Rewrite error = nil, want an unsupported gemini-to-responses conversion error")
 	}
 	if string(out) != string(body) {
 		t.Fatalf("Rewrite error body = %s, want the pre-clamp client body %s", out, body)
