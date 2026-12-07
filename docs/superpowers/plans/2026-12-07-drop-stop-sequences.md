@@ -1,0 +1,151 @@
+# Drop stop sequences for Responses-only upstreams
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Stop `oc-go-free` (and any node whose model the upstream serves only through the Responses API) from returning `400 stop: Responses does not support stop sequences`.
+
+**Root cause (verified against production, 2026-12-07):**
+- Production `oc-go-free` (`n_zcyfy5lhpq`) is provider `opencode-go` (`p_tjk7i2rga4`), model `subq-savant-1.4-free`, pinned `api: chat`.
+- opencode's Go/zen catalogs mark that model `"api":{"responses":...}, "recommended_api":"responses"`: the `/inference/go/openai/v1/chat/completions` endpoint is a chat→Responses shim, and it rejects `stop`.
+- Claude Code (`claude-cli/2.1.310`, inbound `/v1/messages`) sends `stop_sequences:["</severity>"]` on its `max_tokens:64` side-channel request. `ConvertAnthropicToChat` turns that into `stop:["</severity>"]` (`convert/anthropic_to_openai.go:250`), the shim rejects the whole request, and the client sees a 400. Two production rows at 07:43:45Z/07:43:52Z carry exactly that body (`request_captures.request_rewritten` = `{"max_tokens":64,"messages":[...],"model":"subq-savant-1.4-free","stop":["</severity>"]}`).
+- Reproduced independently with the provider key plus `x-opencode-session`: same body without `stop` → 200; with `stop` → the 400. `deepseek-v4.1-flash`, `claude-haiku-5-5` and `iceman-contributor-free` accept `stop` (native, not Responses-backed); `gpt-6-luna` rejects it like `subq-savant-1.4-free`.
+
+**Architecture:** At hop-build time cuttle already reads each provider's catalog for the target model's `Output`/`Context`/`Efforts` (`internal/gateway/catalog_limits.go`). Add one more catalog fact — the model is served only through the Responses wire API — carry it on `upstreamTarget`, and pass it to `rewriter.Options`. On request-direction bodies the rewriter deletes `stop` (chat) / `stop_sequences` (anthropic) with a debug log. Nothing else in routing changes: chat-inbound clients keep using the chat shim, Anthropic-inbound clients keep the working conversion, and only the unsupported field disappears.
+
+**Tech Stack:** Go 1.27, published module tags (`GOWORK=off`), `llm-api-converter` engine, x hop group, `encoding/json`.
+
+**Spec:** this plan (bug fix; no separate spec).
+
+## Global Constraints
+
+- No config schema change and no production config edit: the fix must work with the existing `api: chat` pin on a Responses-only model. `internal/config` keeps `yaml.KnownFields(true)`.
+- No changes in sibling repositories, no local `replace`, no `go.mod` bump, no converter release: the drop lives in cuttle's rewriter, not in `llm-api-converter`.
+- Drop only what the upstream cannot honor: `stop` (chat), `stop_sequences` (anthropic). Never touch `temperature`/`top_p`/`seed`/`response_format` — they are accepted by the shim.
+- `count_tokens` requests and every response-direction body stay byte-identical.
+- A catalog that is unavailable, or a model with unknown API metadata, must keep today's behavior (no drop) and must not fail the build.
+- Keep the x hop group and selector machinery; do not add a cuttle dispatcher.
+- Code, comments, docs and commit messages in English.
+- Run all Go commands with `GOWORK=off` inside the `cuttle` worktree. `internal/admin/dist` is git-ignored and required by `go:embed`: copy it from the main checkout (`cp -a ../internal/admin/dist internal/admin/dist`) before running gateway tests.
+- Commit after each completed task; never push. Fill that task's Implementation record in this plan in the same commit.
+
+## Review Focus
+
+- Catalog parsing never mislabels a native model: `chat-completions` or `messages` next to `responses` → no drop (Task 1 tests).
+- Absent/malformed `api` metadata → no drop, no error (Task 1 tests).
+- Catalog fetch failure keeps the build green and the body unchanged (Task 2 test).
+- The rewriter drops only on request bodies with the matching protocol, and only when the flag is set (Task 3 tests).
+- End-to-end: an upstream that 400s on a `stop` field must see a 200 after the fix, with the field removed and the rest of the body intact (Task 4 test).
+
+---
+
+### Task 1: Read the Responses-only signal from the provider catalog
+
+**Files:**
+- Modify: `cuttle/internal/provider/provider.go` (`Model` struct)
+- Modify: `cuttle/internal/provider/models.go` (`openAIModelJSON`, `toItem`, `Models`)
+- Test: `cuttle/internal/provider/models_test.go`
+
+**Interfaces:**
+- Produces: `provider.Model.ResponsesOnly bool` (`json:"responsesOnly,omitempty"`).
+- Produces: `openAIModelJSON.API map[string]json.RawMessage` + `openAIModelJSON.RecommendedAPI string` (raw catalog fields; only the `api` keys are used).
+- Produces: `modelItem.ResponsesOnly bool` and `func responsesOnlyAPI(apiKeys map[string]json.RawMessage) bool`.
+
+Signal rule: the catalog lists `responses` and lists neither `chat-completions` nor `messages`.
+
+- [x] **Step 1: Write the failing catalog test**
+
+Add to `internal/provider/models_test.go` a table test that serves an opencode-shaped catalog and asserts `Model.ResponsesOnly`:
+
+```go
+func TestModelsResponsesOnlyFromCatalogAPI(t *testing.T) {
+	// data: [{"id":"subq-savant-1.4-free","api":{"responses":{"base_url":"u"}},"recommended_api":"responses"},
+	//        {"id":"deepseek-v4.1-flash","api":{"chat-completions":{}},"recommended_api":"chat-completions"},
+	//        {"id":"glm-5.3","api":{"chat-completions":{},"messages":{}}},
+	//        {"id":"responses-and-chat","api":{"responses":{},"chat-completions":{}}},
+	//        {"id":"no-api-metadata"}]
+	// want: true, false, false, false, false
+}
+```
+
+- [x] **Step 2: Run it red**
+
+`GOWORK=off go test ./internal/provider -run TestModelsResponsesOnlyFromCatalogAPI -count=1` → build/assert failure.
+
+- [x] **Step 3: Parse and derive**
+
+Add the raw fields to `openAIModelJSON`, derive `modelItem.ResponsesOnly` in `toItem`, copy it into `provider.Model` in `baseProvider.Models`, and document the field on the struct.
+
+- [x] **Step 4: Run the package gate**
+
+`GOWORK=off go test ./internal/provider -count=1`, `gofmt -l` on changed files, `GOWORK=off go vet ./internal/provider`.
+
+**Implementation record — Task 1**
+
+- Date/status: 2026-12-07, DONE. Catalog parsing, `Model.ResponsesOnly`, both new tests and the package gate pass.
+- Repository/commit: `cuttle` worktree `/root/code/go-gost/cuttle/.worktrees/fix-drop-stop` (branch `fix/drop-stop-sequences`), implementation commit `44cbd7ae` (`feat(provider): read the Responses-only wire API declaration from catalogs`); this plan was added in the following docs commit.
+- Files changed: `internal/provider/provider.go` (`Model.ResponsesOnly`, documented); `internal/provider/models.go` (`openAIModelJSON.API`/`RecommendedAPI`, lenient `openAIModelAPIKeys` unmarshaller, `responsesOnlyAPI`, `modelItem.ResponsesOnly`, `toItem` derivation, `Models` copy, `mergeModelMetadata` OR-merge); `internal/provider/models_test.go` (`TestModelsResponsesOnlyFromCatalogAPI`, `TestModelsResponsesOnlyLenient`); this plan.
+- Tests/commands and results:
+  - RED: `GOWORK=off go test ./internal/provider -run TestModelsResponsesOnly -count=1` → build failure, `m.ResponsesOnly undefined (type Model has no field or method ResponsesOnly)`.
+  - GREEN: same command → PASS (2 tests).
+  - Package gate: `GOWORK=off go test ./internal/provider -count=1` → `ok`; `gofmt -l internal/provider/` → no output; `GOWORK=off go vet ./internal/provider` → no output.
+- Review findings and fixes: a single malformed `api` value (a string, `null`, an array) would otherwise fail the whole catalog decode because `openAIModelJSON` is decoded as part of one payload; added the lenient `openAIModelAPIKeys.UnmarshalJSON`, covered by `TestModelsResponsesOnlyLenient`. Also chose the merge across listing endpoints to OR the flag (the second listing is the same catalog through another base URL and normally carries no `api` metadata).
+- Deferred items/limitations: the field is only ever set from a catalog that declares `api`; providers whose catalogs report nothing keep today's behavior (no drop). Redundant `recommended_api` is parsed but not used as a signal on its own. No config, sibling repository, `go.mod` or `replace` changes.
+
+---
+
+### Task 2: Carry the signal to the compiled node target
+
+**Files:**
+- Modify: `cuttle/internal/gateway/catalog_limits.go`
+- Modify: `cuttle/internal/gateway/upstream.go`
+- Modify: `cuttle/internal/gateway/build.go` (pass-through only)
+- Test: `cuttle/internal/gateway/catalog_limits_test.go`, `cuttle/internal/gateway/upstream_target_test.go`
+
+**Interfaces:**
+- Produces: `catalogModel.ResponsesOnly bool` (populated from `provider.Model.ResponsesOnly`; the "no metadata" skip filter must include it, and `cloneCatalogModel` must copy it).
+- Produces: `upstreamTarget.responsesOnly bool`.
+
+- [ ] **Step 1: Write failing tests** — one that `fetchCatalogInfo` keeps a model whose only metadata is `responsesOnly`, and one that `compileNodeTargets` stores the flag on the default target and on protocol variants.
+- [ ] **Step 2: Run them red.**
+- [ ] **Step 3: Plumb the field** through `fetchCatalogRequest`, `cloneCatalogModel`, `compileNodeTargets`/`compileTarget` and any other `compileTarget` caller.
+- [ ] **Step 4: Run the `internal/gateway` package gate.**
+
+**Implementation record — Task 2** _(fill in after the task)_
+
+---
+
+### Task 3: Drop the unsupported field in the rewriter
+
+**Files:**
+- Create: `cuttle/internal/rewriter/stop_sequences.go`
+- Modify: `cuttle/internal/rewriter/rewriter.go` (`Options`, request path)
+- Modify: `cuttle/internal/gateway/build.go` (`registerRewriter` wiring)
+- Test: `cuttle/internal/rewriter/stop_sequences_test.go`
+
+**Interfaces:**
+- Produces: `rewriter.Options.DropStopSequences bool`.
+- Produces: `func dropStopSequences(body []byte, protocol string) ([]byte, bool)` — deletes `stop` for `chat`, `stop_sequences` for `anthropic`, returns the body unchanged for any other protocol, invalid JSON, or when the field is absent.
+
+- [ ] **Step 1: Write failing unit tests** for the helper (chat/anthropic drop, gemini/responses untouched, absent field untouched, invalid JSON untouched) and one Rewrite-level test proving the flag drops the field on a request body while leaving it on a flagged-off rewriter.
+- [ ] **Step 2: Run them red.**
+- [ ] **Step 3: Implement the helper and wire the flag in `Rewrite`** after the max-tokens clamp, request direction only, skipping `count_tokens`; log at debug with `sid`/`route`/`node`/`field`.
+- [ ] **Step 4: Wire `registerRewriter`** from `target.responsesOnly` and run the `internal/rewriter` + `internal/gateway` gates.
+
+**Implementation record — Task 3** _(fill in after the task)_
+
+---
+
+### Task 4: Prove the production failure is gone end to end
+
+**Files:**
+- Test: `cuttle/internal/gateway/stop_sequences_e2e_test.go`
+- Modify: `cuttle/README.md` (one short quirks note)
+
+**Interfaces:** no production code change expected; this task exposes the real upstream behavior in a test.
+
+- [ ] **Step 1: Write the e2e test** — an `httptest` provider whose `/models` returns the opencode-shaped entry (`api: {"responses": ...}`), whose `/chat/completions` returns `400 {"error":{"type":"invalid_request_error","message":"stop: Responses does not support stop sequences"}}` when the body carries a `stop` field and 200 otherwise; gateway config pins `api: chat`; an Anthropic `/v1/messages` request with `stop_sequences:["</severity>"]` must end 200, and the recorded upstream request must have no `stop` but keep `max_tokens`/`messages`.
+- [ ] **Step 2: Run it green** (it fails on the parent commit for the right reason — verify with `git stash`/parent checkout if the test compiles without the fix).
+- [ ] **Step 3: README note** — document that cuttle drops `stop`/`stop_sequences` for models whose catalog lists only the Responses API, and why.
+- [ ] **Step 4: Full gate** — `GOWORK=off go build ./...`, `go vet ./...`, `go test ./... -count=1`, plus the web gate only if `web/` changed (it must not).
+
+**Implementation record — Task 4** _(fill in after the task)_
