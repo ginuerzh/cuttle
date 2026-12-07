@@ -28,6 +28,25 @@ func (l *warnLogger) Warnf(format string, args ...any) {
 	l.warns = append(l.warns, fmt.Sprintf(format, args...))
 }
 
+func TestFetchCatalogInfoKeepsResponsesOnlyModel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"subq-savant-1.4-free","api":{"responses":{"base_url":"https://opencode.ai/inference/go/openai/v1"}},"recommended_api":"responses"}]}`)
+	}))
+	defer srv.Close()
+
+	cfg := &gwconfig.Config{
+		Providers: []gwconfig.Provider{{ID: "p1", Name: "p1", Type: "opencode-go", Chat: srv.URL}},
+		Nodes:     []gwconfig.Node{{ID: "n1", Name: "n1", Provider: "p1", Model: "subq-savant-1.4-free", API: "chat"}},
+	}
+	got, ok := fetchCatalogInfo(context.Background(), cfg, xlogger.Nop())["p1"]["subq-savant-1.4-free"]
+	if !ok {
+		t.Fatal("model carrying only the Responses-only declaration is missing from catalog info")
+	}
+	if !got.ResponsesOnly {
+		t.Fatalf("catalog = %+v, want responsesOnly", got)
+	}
+}
+
 func TestFetchCatalogInfoCollectsEfforts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"glm-5.3","limit":{"output":1000},"effort":{"supported_levels":["low","high","max"]}}]}`)

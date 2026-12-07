@@ -22,6 +22,10 @@ type catalogModel struct {
 	Output  int
 	Context int
 	Efforts []string
+	// ResponsesOnly reports that the catalog serves this model through the
+	// Responses API alone, so a Chat or Anthropic request is shimmed and cannot
+	// carry every field the client sent.
+	ResponsesOnly bool
 }
 
 // catalogInfo maps a provider ID to the catalog metadata of each of its models.
@@ -138,10 +142,15 @@ func fetchCatalogRequest(ctx context.Context, request catalogRequest) (map[strin
 			continue
 		}
 		known[modelID] = true
-		if m.Output <= 0 && m.Context <= 0 && m.Efforts == nil {
+		if m.Output <= 0 && m.Context <= 0 && m.Efforts == nil && !m.ResponsesOnly {
 			continue
 		}
-		info[modelID] = catalogModel{Output: m.Output, Context: m.Context, Efforts: slices.Clone(m.Efforts)}
+		info[modelID] = catalogModel{
+			Output:        m.Output,
+			Context:       m.Context,
+			Efforts:       slices.Clone(m.Efforts),
+			ResponsesOnly: m.ResponsesOnly,
+		}
 	}
 	missing := make([]string, 0)
 	for modelID := range request.models {

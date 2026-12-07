@@ -219,3 +219,28 @@ func TestCompileNodeTargetsCarriesCatalogCap(t *testing.T) {
 		t.Fatalf("nil catalog = %+v, %v; want no cap", targets2, err)
 	}
 }
+
+func TestCompileNodeTargetsCarriesResponsesOnly(t *testing.T) {
+	p := gwconfig.Provider{
+		ID:        "p1",
+		Name:      "p1",
+		Type:      "opencode-go",
+		Chat:      "https://opencode.example/v1",
+		Responses: "https://opencode.example/v1",
+	}
+	n := gwconfig.Node{ID: "n1", Name: "n1", Provider: "p1", Model: "subq-savant-1.4-free", API: "chat"}
+	catalog := catalogInfo{"p1": {"subq-savant-1.4-free": {ResponsesOnly: true}}}
+
+	targets, err := compileNodeTargets(p, n, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !targets.defaultTarget.responsesOnly {
+		t.Fatalf("default target = %+v, want responsesOnly", targets.defaultTarget)
+	}
+
+	// A model the catalog does not describe keeps the field unset.
+	if targets2, err := compileNodeTargets(p, n, nil); err != nil || targets2.defaultTarget.responsesOnly {
+		t.Fatalf("nil catalog = %+v, %v; want no responsesOnly", targets2, err)
+	}
+}

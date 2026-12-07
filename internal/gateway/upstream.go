@@ -33,6 +33,7 @@ type upstreamTarget struct {
 	maxOutputTokens int
 	contextLimit    int
 	efforts         []string
+	responsesOnly   bool
 }
 
 // nodeTargets is the compiled API plan for one node. defaultTarget is used for
@@ -61,7 +62,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 	}
 
 	if pinned := strings.TrimSpace(n.API); pinned != "" {
-		target, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, provider.API(pinned))
+		target, err := compileTarget(prov, n, info, provider.API(pinned))
 		if err != nil {
 			return nodeTargets{}, err
 		}
@@ -72,7 +73,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 	if err != nil {
 		return nodeTargets{}, err
 	}
-	def, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, api)
+	def, err := compileTarget(prov, n, info, api)
 	if err != nil {
 		return nodeTargets{}, err
 	}
@@ -87,7 +88,7 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 		if len(model.APIs) > 0 && !containsAPI(model.APIs, inbound) {
 			continue
 		}
-		target, err := compileTarget(prov, p, n, info.Output, info.Context, info.Efforts, inbound)
+		target, err := compileTarget(prov, n, info, inbound)
 		if err != nil {
 			return nodeTargets{}, err
 		}
@@ -99,8 +100,10 @@ func compileNodeTargets(p gwconfig.Provider, n gwconfig.Node, catalog catalogInf
 	return out, nil
 }
 
-// compileTarget builds one concrete upstream target for api.
-func compileTarget(prov provider.Provider, _ gwconfig.Provider, n gwconfig.Node, maxOutputTokens, contextLimit int, efforts []string, api provider.API) (upstreamTarget, error) {
+// compileTarget builds one concrete upstream target for api. Catalog metadata
+// travels with it so the rewriter can shape the request for the model the
+// upstream actually serves.
+func compileTarget(prov provider.Provider, n gwconfig.Node, info catalogModel, api provider.API) (upstreamTarget, error) {
 	baseURL, ok := prov.BaseURL(api)
 	if !ok {
 		return upstreamTarget{}, fmt.Errorf("node %q: API %q has no base URL", n.Name, api)
@@ -110,9 +113,10 @@ func compileTarget(prov provider.Provider, _ gwconfig.Provider, n gwconfig.Node,
 		api:             api,
 		targetModel:     strings.TrimSpace(n.Model),
 		auth:            prov.Auth(api),
-		maxOutputTokens: maxOutputTokens,
-		contextLimit:    contextLimit,
-		efforts:         efforts,
+		maxOutputTokens: info.Output,
+		contextLimit:    info.Context,
+		efforts:         info.Efforts,
+		responsesOnly:   info.ResponsesOnly,
 	}, nil
 }
 
