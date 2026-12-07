@@ -3,6 +3,7 @@ package rewriter
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	corerewriter "github.com/go-gost/core/rewriter"
@@ -113,5 +114,36 @@ func TestRewriteDropsStopSequences(t *testing.T) {
 				t.Fatalf("Rewrite(%s) field %q present = %v, want %v; body %s", tc.body, tc.field, got, tc.wantField, out)
 			}
 		})
+	}
+}
+
+func TestRewriteDropsStopSequencesStreamEnd(t *testing.T) {
+	// The end phase carries no body. A stop-sequence drop must leave it
+	// alone, keep the stream state observable, and not turn it into an error.
+	sink := &sinkStub{}
+	eng := engine.New(engine.Options{
+		Model:        "subq-savant-1.4-free",
+		ResolveModel: func(string, string) (string, string, string) { return "subq-savant-1.4-free", "openai", "" },
+	})
+	rw := New(eng, Options{Protocol: "chat", DropStopSequences: true, Sink: sink})
+	// Prime the session so the end phase sees the stream converter.
+	if _, err := rw.Rewrite(context.Background(), []byte(`{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}`),
+		corerewriter.MetadataRewriteOption(map[string]any{"sid": "s1", "direction": "request", "uri": "/v1/messages"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Rewrite(context.Background(), []byte(`data: {"type":"response.created","response":{"id":"resp_1"}}`),
+		corerewriter.MetadataRewriteOption(map[string]any{"sid": "s1", "direction": "response", "uri": "/v1/messages", "sse_phase": "start"})); err != nil {
+		t.Fatal(err)
+	}
+	out, err := rw.Rewrite(context.Background(), nil,
+		corerewriter.MetadataRewriteOption(map[string]any{"sid": "s1", "direction": "response", "uri": "/v1/messages", "sse_phase": "end"}))
+	if err != nil {
+		t.Fatalf("Rewrite(end) error = %v", err)
+	}
+	if !strings.Contains(string(out), "message_stop") {
+		t.Fatalf("Rewrite(end) = %q, want the Anthropic terminal", out)
+	}
+	if !sink.done {
+		t.Fatalf("sink sawDone = false, want the end phase reported as terminal; sink = %+v", sink)
 	}
 }

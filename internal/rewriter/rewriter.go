@@ -114,6 +114,12 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 				r.opts.Sink.AddStreamState(meta.SID, reason, done)
 			}
 		}
+		if strings.EqualFold(meta.SSEPhase, "end") {
+			// The end phase carries no upstream body; a stream that reached it
+			// was delivered whole, so record the terminal even when the
+			// upstream never sent an explicit finish marker.
+			r.opts.Sink.AddStreamState(meta.SID, "", true)
+		}
 	}
 	if err != nil {
 		r.captureRewrite(meta, original, nil, res, attempt)
