@@ -16,6 +16,16 @@
 
 **Spec:** this plan (bug fix; no separate spec).
 
+**Post-rebase adjustment (2026-12-07):** upstream `origin/main` moved to `b7b6cec3`
+(admin/auth hardening, CI workflow, README rewritten into `README.md` + `README_ZH.md`
++ `docs/reference.md`). The branch was rebased onto it, and the user-facing note moved
+from `README.md` into `docs/reference.md` (new "Stop sequences" section after "Reasoning
+effort"). Commit SHAs quoted in the task records below are the pre-rebase ones; after the
+rebase they are `8c99ba9b` (Task 1), `cbf45456` (Task 1 record), `a0623cea` (Task 2),
+`427241d1` (Task 2 record), `d9461358` (Task 3), `0df166cf` (Task 3 record) and
+`223703cf` (Task 4). The full Go gate was re-run on the rebased branch: build, vet and
+every package test pass.
+
 ## Global Constraints
 
 - No config schema change and no production config edit: the fix must work with the existing `api: chat` pin on a Responses-only model. `internal/config` keeps `yaml.KnownFields(true)`.
@@ -172,7 +182,7 @@ Add the raw fields to `openAIModelJSON`, derive `modelItem.ResponsesOnly` in `to
 
 - Date/status: 2026-12-07, DONE. The end-to-end test reproduces the production failure on the pre-fix build, passes with the fix, and a real request against `opencode.ai` now returns 200.
 - Repository/commit: `cuttle` worktree `/root/code/go-gost/cuttle/.worktrees/fix-drop-stop` (branch `fix/drop-stop-sequences`); this task's commit carries the test, the README section and this record.
-- Files changed: created `internal/gateway/stop_sequences_e2e_test.go` (fake opencode upstream that rejects `stop`, two nodes — a Responses-only model and a native chat model — one route each, Anthropic requests through the real gateway); `README.md` (new "Stop sequences" section after "Reasoning effort"); this plan.
+- Files changed: created `internal/gateway/stop_sequences_e2e_test.go` (fake opencode upstream that rejects `stop`, two nodes — a Responses-only model and a native chat model — one route each, Anthropic requests through the real gateway); `docs/reference.md` (new "Stop sequences" section after "Reasoning effort"; originally drafted against the old `README.md`); this plan.
 - Tests/commands and results:
   - RED (proves the test detects the bug): `git checkout 8e564ce8~1 -- internal/gateway/build.go` then `GOWORK=off go test ./internal/gateway -run TestGatewayDropsStopSequencesOnlyForResponsesOnlyModels -count=1` → FAIL, `responses-only status = 400: {"type":"error","error":{"type":"invalid_request_error","message":"stop: Responses does not support stop sequences"}}`; the file was restored afterwards.
   - GREEN: same test with the fix → PASS (0.31 s), including the negative control (the native model keeps `stop` and still gets the upstream 400).
