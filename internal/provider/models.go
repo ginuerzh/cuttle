@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +77,11 @@ func (p *baseProvider) Models(ctx context.Context) ([]Model, error) {
 			}
 			if len(item.APIs) > 0 {
 				m.APIs = item.APIs
+			} else if item.EndpointsKnown {
+				// The catalog declared its wire APIs and none of them is text
+				// (embeddings, image generation, ...). Do not invent the
+				// listing API for a model that cannot serve text.
+				m.APIs = nil
 			} else if classified := p.adapter.classify(item.ID); len(classified) > 0 {
 				m.APIs = classified
 			} else {
@@ -517,10 +523,46 @@ func (m openAIModelJSON) toItem() modelItem {
 			item.APIs = append(item.APIs, api)
 		}
 	}
+	// OpenCode's catalogs declare the wire APIs in the per-model api object
+	// instead of an endpoints array.
+	if len(m.API) > 0 {
+		for _, key := range sortedResponseAPIKeys(m.API) {
+			if api, ok := apiFromCatalogKey(key); ok {
+				item.APIs = append(item.APIs, api)
+			}
+		}
+	}
 	item.APIs = normalizeAPIs(item.APIs)
-	item.EndpointsKnown = len(m.Endpoints) > 0
+	item.EndpointsKnown = len(m.Endpoints) > 0 || len(m.API) > 0
 	item.ResponsesOnly = responsesOnlyAPI(m.API)
 	return item
+}
+
+// sortedResponseAPIKeys returns the catalog api keys in a stable order.
+func sortedResponseAPIKeys(keys openAIModelAPIKeys) []string {
+	out := make([]string, 0, len(keys))
+	for key := range keys {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// apiFromCatalogKey maps one key of the catalog's per-model api object to the
+// gateway's wire API. Keys for non-text capabilities (embeddings, image
+// generation, ...) are ignored.
+func apiFromCatalogKey(key string) (API, bool) {
+	switch key {
+	case "chat-completions":
+		return Chat, true
+	case "responses":
+		return Responses, true
+	case "messages":
+		return Anthropic, true
+	case "generate-content", "interactions":
+		return Gemini, true
+	}
+	return "", false
 }
 
 // responsesOnlyAPI reports whether the catalog declares the Responses API as the

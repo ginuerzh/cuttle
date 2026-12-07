@@ -1179,6 +1179,55 @@ func TestModelsResponsesOnlyLenient(t *testing.T) {
 	}
 }
 
+// The catalog's per-model api object is the authoritative wire-API list, so a
+// Responses-only model must not be labelled with the listing API.
+func TestModelsOpenCodeAPIsFromCatalogAPIObject(t *testing.T) {
+	srv := newModelServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Errorf("path = %q, want /v1/models", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"data":[
+			{"id":"responses-only","api":{"responses":{}},"recommended_api":"responses"},
+			{"id":"chat-native","api":{"chat-completions":{}},"recommended_api":"chat-completions"},
+			{"id":"anthropic-native","api":{"messages":{}}},
+			{"id":"chat-and-messages","api":{"chat-completions":{},"messages":{}}},
+			{"id":"embedding-only","api":{"embeddings":{}}}
+		]}`)
+	})
+	// Every wire API is configured: the assertion is about what the catalog
+	// declares, not about which base URLs exist.
+	p := mustProvider(t, config.Provider{
+		Name:      "opencode-go",
+		Type:      "opencode-go",
+		Chat:      srv.URL + "/v1",
+		Responses: srv.URL + "/v1",
+		Anthropic: srv.URL + "/anthropic",
+	})
+
+	models, err := p.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string][]API{
+		"responses-only":    {Responses},
+		"chat-native":       {Chat},
+		"anthropic-native":  {Anthropic},
+		"chat-and-messages": {Chat, Anthropic},
+	}
+	for id, want := range cases {
+		m, ok := findModel(models, id)
+		if !ok {
+			t.Fatalf("models = %+v, want %s", models, id)
+		}
+		if !slices.Equal(m.APIs, want) {
+			t.Errorf("%s APIs = %v, want %v", id, m.APIs, want)
+		}
+	}
+	if m, ok := findModel(models, "embedding-only"); ok && len(m.APIs) != 0 {
+		t.Errorf("embedding-only APIs = %v, want none", m.APIs)
+	}
+}
+
 func TestModelsPopulatesEfforts(t *testing.T) {
 	srv := newModelServer(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[{"id":"m","effort":{"supported_levels":["low","high","max"]}}]}`)
