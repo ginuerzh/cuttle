@@ -190,3 +190,15 @@ Add the raw fields to `openAIModelJSON`, derive `modelItem.ResponsesOnly` in `to
   - Real upstream: built `/tmp/opencode/cuttle-fix`, ran it with a `/tmp` config (provider `opencode-go`, node model `subq-savant-1.4-free`, `api: chat`, entrypoint `claude-sonnet*`), posted the Claude Code shape `{"model":"claude-sonnet-5","max_tokens":64,"stop_sequences":["</severity>"],...}` to `/v1/messages` → `status=200`, Anthropic message returned, and the debug log shows `drop stop: the target model is served through the Responses API` with `protocol=chat`, `uri=/v1/messages`.
 - Review findings and fixes: the first e2e draft relied on `testUpstream`, which intercepts `GET …/models` and returns an empty catalog, so the Responses-only flag would never have been set; the test builds its own `httptest.Server` instead. The negative-control half (native model keeps the field) was added because the positive half alone would also pass if the field never reached the upstream for an unrelated reason.
 - Deferred items/limitations: production still runs the old image; shipping needs a push to `main`, CI and `rollout restart`, which is not done here. The drop covers `stop`/`stop_sequences` only. Nothing verifies the field is dropped for a *streaming* Anthropic request (the request body is shaped before the stream starts, so the same code path applies, but it is not covered by a test).
+
+---
+
+## Deployment record
+
+- Date: 2026-12-07. Status: **live in production**.
+- Repository/commit: `cuttle` main `2c814f32` (fast-forward from `fix/drop-stop-sequences` after rebasing onto `b7b6cec3`), pushed to `origin/main`.
+- CI: run `47778060083` (ci: Go + web) success, run `47778060310` (docker: build and push) success. Image `ghcr.io/ginuerzh/cuttle:latest`, `/api/health` version `main-2c814f3`, commit `2c814f32`, builtAt `2026-12-07T08:11:38Z`.
+- Rollout: `kubectl --context pi -n llm rollout restart deploy/llm-gw`, new pod `llm-gw-6b44759c8c-cbn5l`, rollout completed.
+- Live verification: `POST /v1/messages` through the production gateway with `model=claude-haiku-4-5`, `max_tokens=64` and `stop_sequences:["</severity>"]` (the exact failing request class, entrypoint `claude-haiku` → route `free` → node `oc-go-free` → `subq-savant-1.4-free`) returned `200` with the model's reply. The previous code failed this request with `400 stop: Responses does not support stop sequences`. Production logs show the upstream call to `opencode.ai` and no `response contains error` line for it.
+- Cleanup: worktree `.worktrees/fix-drop-stop` removed, branch `fix/drop-stop-sequences` deleted.
+- Notes: production `log.level` is `info`, so the `drop stop ...` debug line does not appear there; absence of the 400 is the observable signal. Free-tier quota: one 7-token request was spent on the verification.
