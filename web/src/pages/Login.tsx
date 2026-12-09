@@ -33,9 +33,12 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
     >
       <Card style={{ width: '100%', maxWidth: 360, margin: '0 16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            Cuttle
-          </Typography.Title>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <img src="/logo.png" alt="Cuttle" width={28} height={28} style={{ display: 'block' }} />
+            <Typography.Title level={4} style={{ margin: 0 }}>
+              Cuttle
+            </Typography.Title>
+          </div>
           <Dropdown
             trigger={['click']}
             placement="bottomRight"

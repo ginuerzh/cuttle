@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="Cuttle Logo" width="128" />
+</p>
+
 # Cuttle
 
 **一个入口，所有方言。**

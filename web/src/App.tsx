@@ -868,9 +868,12 @@ export default function App() {
           aria-label="menu"
           aria-expanded={navOpen}
         />
-        <Typography.Text strong style={{ fontSize: 16 }}>
-          Cuttle
-        </Typography.Text>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <img src="/logo.png" alt="Cuttle" width={24} height={24} style={{ display: 'block' }} />
+          <Typography.Text strong style={{ fontSize: 16 }}>
+            Cuttle
+          </Typography.Text>
+        </div>
       </Header>
 
       <Layout style={{ background: 'var(--gw-bg)', minHeight: 0 }}>
