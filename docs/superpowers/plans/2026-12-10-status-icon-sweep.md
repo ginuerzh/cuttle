@@ -16,14 +16,14 @@
 - Tests render with `renderToStaticMarkup` from `react-dom/server`; antd does not emit a `title` attribute there, so `aria-label` is the only assertable carrier of the localized string.
 - Admin UI source strings are Chinese and translated through `web/src/locales/en-US.ts`; add both sides for new text.
 - `statusIcons.tsx` is the only place a status picks its glyph, tone or wording.
-- Kept as text, permanently: `保存`, `确定`, `取消`, `关闭`, `登录`, `重命名`, `模型`, `会话`, numbered badges, value-displaying dropdown triggers, and every data tag.
+- Kept as text, permanently: `保存`, `确定`, `取消`, `关闭`, `登录`, `重命名`, `模型`, `会话`, `捕获`, `重置统计`, numbered badges, value-displaying dropdown triggers, and every data tag.
 - Web gate, from `web/`: `npm test`, then `npx tsc --noEmit`, then `npm run build`.
 
 ## Review Focus
 
 - **A page test that asserts a status label as literal text** will start failing once the label moves into `aria-label`. Every such assertion must be retargeted, never deleted — losing it would leave the status unasserted.
 - **`重命名` and `模型`/`会话` staying text** while their neighbours become glyphs must not look broken: they sit in the same row as icon buttons, so they must keep their current size.
-- **A `Popconfirm` trigger that becomes icon-only** must still show its confirm text on click; the popover carries the question, so the trigger losing its word is safe only if the popover still names the object. Popover content is not in static markup, so this one is checked by eye in Task 8 rather than by a test.
+- **A `Popconfirm` trigger that becomes icon-only** must still show its confirm text on click; `IconAction` must use `forwardRef` targeting `<Button>` so `Popconfirm` anchors and opens cleanly in React 18, verified with a jsdom test in Task 4.
 - **`aria-label` on an icon inside a button that already has an `aria-label`** — `Edit.tsx` already labels its up/down/remove buttons; converting those must not produce a nested duplicate label.
 - **A status that renders inside `renderToStaticMarkup` twice** (the same string as both a tooltip and a badge) must still leave exactly one occurrence per badge, or the occurrence-count assertions break.
 
@@ -37,7 +37,7 @@
 - Test: `web/src/components/HintBadge.test.tsx`
 
 **Interfaces:**
-- Produces: `type HintTone = 'warning' | 'danger' | 'info' | 'success' | 'muted'` and `HintBadge({ label, icon, tone })` with `tone` optional, defaulting to `'warning'`. Tasks 2 and 4 import `HintTone`.
+- Produces: `type HintTone = 'warning' | 'danger' | 'info' | 'success' | 'muted'` and `HintBadge({ label, icon, tone, style })` with `tone` optional, defaulting to `'warning'`. Task 2 imports `HintTone`.
 
 - [ ] **Step 1: Add the colour variables**
 
@@ -52,7 +52,7 @@ Append to `web/src/components/HintBadge.test.tsx`:
 
 ```tsx
 it('paints the default tone with the warning variable', () => {
-  expect(renderToStaticMarkup(<TruncatedHint />)).toContain('color:var(--gw-warning)');
+  expect(renderToStaticMarkup(<HintBadge label="x" icon={<span>i</span>} />)).toContain('color:var(--gw-warning)');
 });
 
 it('maps each tone to its own variable', () => {
@@ -86,7 +86,7 @@ const TONE_COLOR: Record<HintTone, string> = {
   muted: 'var(--gw-text-muted)',
 };
 
-export function HintBadge({ label, icon, tone = 'warning' }: { label: string; icon: ReactNode; tone?: HintTone }) {
+export function HintBadge({ label, icon, tone = 'warning', style }: { label: string; icon: ReactNode; tone?: HintTone; style?: CSSProperties }) {
 ```
 
 The wrapper span's `style` uses `color: TONE_COLOR[tone]`. Everything else stays as it is, including `role="img"`, `aria-label`, `tabIndex` and the `aria-hidden` inner wrapper.
@@ -110,8 +110,10 @@ git commit -m "feat(web): give the status glyph a semantic tone"
 **Files:**
 - Create: `web/src/components/statusIcons.tsx`
 - Test: `web/src/components/statusIcons.test.tsx`
-- Modify: `web/src/components/RequestDetail.tsx:11` (import) and `web/src/components/RequestDetail.tsx:19` (`TruncatedHint` use)
-- Modify: `web/src/pages/Requests.tsx:19` (import) and `:390` (`TruncatedHint` use)
+- Modify: `web/src/components/HintBadge.tsx` (remove `TruncatedHint`)
+- Modify: `web/src/components/HintBadge.test.tsx` (update imports/cases to test `HintBadge` directly)
+- Modify: `web/src/components/RequestDetail.tsx:11` (import)
+- Modify: `web/src/pages/Requests.tsx:19` (import)
 
 **Interfaces:**
 - Consumes: `HintBadge`, `HintTone` from Task 1.
@@ -190,9 +192,9 @@ export const STATUS = {
 
 export type StatusName = keyof typeof STATUS;
 
-export function StatusHint({ name }: { name: StatusName }) {
+export function StatusHint({ name, style }: { name: StatusName; style?: CSSProperties }) {
   const entry = STATUS[name];
-  return <HintBadge label={t(entry.key)} icon={entry.icon} tone={entry.tone} />;
+  return <HintBadge label={t(entry.key)} icon={entry.icon} tone={entry.tone} style={style} />;
 }
 
 /** The `已截断` hint, kept as a named export for the sites that already use it. */
@@ -203,7 +205,7 @@ export function TruncatedHint() {
 
 - [ ] **Step 4: Move the two existing call sites to the new import**
 
-In `web/src/components/RequestDetail.tsx` and `web/src/pages/Requests.tsx`, change the `TruncatedHint` import from `./HintBadge` / `../components/HintBadge` to the `statusIcons` module. Delete `TruncatedHint` and its `ScissorOutlined` import from `HintBadge.tsx`.
+In `web/src/components/RequestDetail.tsx` and `web/src/pages/Requests.tsx`, change the `TruncatedHint` import from `./HintBadge` / `../components/HintBadge` to the `statusIcons` module. Delete `TruncatedHint` and its `ScissorOutlined` / `translate` imports from `HintBadge.tsx`, and update `web/src/components/HintBadge.test.tsx` to test `HintBadge` directly (moving `TruncatedHint` assertions to `statusIcons.test.tsx`).
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
@@ -245,11 +247,13 @@ Record every hit; each one is either retargeted to `aria-label="<label>"` or, wh
 
 - [ ] **Step 2: Write the failing test**
 
-Add to `web/src/pages/GatewayKeys.test.tsx`, which already renders the page from a fixture:
+Add to `web/src/pages/GatewayKeys.test.tsx`, which already renders `GatewayKeyCard`:
 
 ```tsx
 it('renders the disabled state as a glyph, not text', () => {
-  const html = renderToStaticMarkup(<GatewayKeysPage gatewayKeys={/* this file's existing fixture */} />);
+  const html = renderToStaticMarkup(
+    <GatewayKeyCard item={{ id: 'gk_0000000002', name: 'disabled-key', keyPreview: 'sk-...0000', enabled: false }} />,
+  );
   expect(html).toContain('aria-label="已禁用"');
   expect(html).not.toContain('>已禁用<');
 });
@@ -259,12 +263,12 @@ Reuse the fixture the file already builds. `Usage.tsx` has no test file of its o
 
 - [ ] **Step 3: Run it to verify it fails**
 
-Run: `cd web && npx vitest run src/pages/Usage.test.tsx`
+Run: `cd web && npx vitest run src/pages/GatewayKeys.test.tsx`
 Expected: FAIL — no `aria-label`, and `>已禁用<` present.
 
 - [ ] **Step 4: Replace the nine tags**
 
-At each site listed in Files, replace `<Tag ...>{t('<label>')}</Tag>` with `<StatusHint name="<entry>" />` using the entry named in the spec table, and add the `statusIcons` import. Drop `Tag` from a file's antd import only when nothing else in that file uses it.
+At each site listed in Files, replace `<Tag ...>{t('<label>')}</Tag>` with `<StatusHint name="<entry>" />` using the entry named in the spec table, preserving spacing (`style={{ marginInlineStart: 8 }}` in `GatewayKeys.tsx`, `<Space size={6}>` in `RequestDetail.tsx`), and add the `statusIcons` import. Drop `Tag` from a file's antd import only when nothing else in that file uses it.
 
 - [ ] **Step 5: Retarget the assertions found in Step 1**
 
@@ -337,13 +341,15 @@ interface IconActionProps extends Omit<ButtonProps, 'icon' | 'aria-label' | 'chi
   icon: ReactNode;
 }
 
-export function IconAction({ label, icon, type = 'text', ...rest }: IconActionProps) {
-  return (
-    <Tooltip title={label}>
-      <Button {...rest} type={type} icon={icon} aria-label={label} />
-    </Tooltip>
-  );
-}
+export const IconAction = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconActionProps>(
+  function IconAction({ label, icon, type = 'text', ...rest }, ref) {
+    return (
+      <Tooltip title={label}>
+        <Button ref={ref} {...rest} type={type} icon={icon} aria-label={label} />
+      </Tooltip>
+    );
+  },
+);
 ```
 
 - [ ] **Step 4: Run the test to verify it passes**
@@ -366,13 +372,14 @@ git commit -m "feat(web): add an icon-only action button with one a11y contract"
 - Modify: `web/src/pages/Providers.tsx:156,202,204,206,248`
 - Modify: `web/src/pages/Nodes.tsx:68,94,96`
 - Modify: `web/src/pages/Routes.tsx:61,81,83`
-- Modify: `web/src/pages/Entrypoints.tsx:139,154,156`
+- Modify: `web/src/pages/Entrypoints.tsx:139,152,153,154,156`
 - Modify: `web/src/pages/GatewayKeys.tsx:137,146,357,361,373`
+- Modify: `web/src/pages/Usage.tsx:251`
 
 **Interfaces:**
 - Consumes: `IconAction` from Task 4.
 
-Glyph per verb, identical at every site: `添加`/`添加网关密钥` → `PlusOutlined`, `编辑` → `EditOutlined`, `删除` → `DeleteOutlined` (always with `danger`), `刷新` → `ReloadOutlined`, `测试` → `ExperimentOutlined`, `轮换` → `SyncOutlined`.
+Glyph per verb, identical at every site: `添加`/`添加网关密钥` → `PlusOutlined`, `编辑` → `EditOutlined`, `删除` → `DeleteOutlined` (always with `danger`), `刷新` → `ReloadOutlined`, `测试` → `ExperimentOutlined`, `轮换` → `SyncOutlined`, `上移` → `ArrowUpOutlined`, `下移` → `ArrowDownOutlined`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -380,7 +387,7 @@ Add to `web/src/pages/Nodes.test.tsx`, which already renders the page:
 
 ```tsx
 it('renders the row actions as glyphs with accessible names', () => {
-  const html = renderToStaticMarkup(<NodesPage nodes={/* existing fixture */} />);
+  const html = renderToStaticMarkup(<NodesPage config={/* existing fixture */} onReload={async () => undefined} />);
   expect(html).toContain('aria-label="编辑"');
   expect(html).toContain('aria-label="删除"');
   expect(html).not.toContain('>编辑<');
@@ -388,13 +395,15 @@ it('renders the row actions as glyphs with accessible names', () => {
 });
 ```
 
-Use that page's existing fixture rather than introducing one. Add a second test in the same step, in `web/src/pages/Routes.test.tsx` (or the file that renders the routes list), pinning the boundary the spec promises — a numbered badge must not become a glyph:
+Use that page's existing fixture rather than introducing one. Create `web/src/pages/Routes.test.tsx` pinning the boundary the spec promises — a numbered badge must not become a glyph:
 
 ```tsx
 it('keeps the numbered dead-count badge as text', () => {
-  const html = renderToStaticMarkup(<RoutesPage routes={/* this file's existing fixture */} />);
-  expect(html).toContain('dead');
-  expect(html).not.toContain('aria-label="dead"');
+  const html = renderToStaticMarkup(
+    <RoutesPage config={config} health={health} onReload={async () => undefined} />,
+  );
+  expect(html).toContain('1 dead');
+  expect(html).not.toContain('aria-label="1 dead"');
 });
 ```
 
@@ -405,7 +414,7 @@ Expected: FAIL — no `aria-label`, `>编辑<` present.
 
 - [ ] **Step 3: Convert the five pages**
 
-Replace each button with `<IconAction label={t('<verb>')} icon={<Glyph />} … />`, preserving `onClick`, `size="small"` and `danger`. Where a `Popconfirm` wraps the button, the `Popconfirm` must stay outside: keep its `title` question, and leave the trigger as the `IconAction`.
+Replace each button with `<IconAction label={t('<verb>')} icon={<Glyph />} … />`, preserving `onClick`, `type` (`primary` where present), `loading`, `disabled`, `size="small"` and `danger`. Where a `Popconfirm` wraps the button, the `Popconfirm` must stay outside: keep its `title` question, and leave the trigger as the `IconAction`.
 
 - [ ] **Step 4: Retarget assertions in the four other page tests**
 
@@ -440,24 +449,23 @@ Glyph per verb: `清除筛选` → `FilterOutlined`, `刷新` → `ReloadOutline
 
 - [ ] **Step 1: Write the failing test**
 
-Add to `web/src/pages/Requests.dom.test.tsx` (it already mounts the page):
+Add to `web/src/pages/Requests.dom.test.tsx` (using its existing `createRoot` + `act` harness; click `捕获` first so the capture modal mounts):
 
 ```tsx
-it('renders the toolbar refresh and the capture action as glyphs', () => {
-  expect(document.querySelector('[aria-label="刷新"]')).not.toBeNull();
-  expect(document.querySelector('[aria-label="开始捕获"]')).not.toBeNull();
-  expect(screen.queryByText('开始捕获')).toBeNull();
+it('renders the toolbar refresh and the capture action as glyphs', async () => {
+  // mount RequestsPage, assert container.querySelector('button[aria-label="刷新"]') exists,
+  // click 捕获 to open modal, assert document.body.querySelector('button[aria-label="开始捕获"]') exists and has no textContent.
 });
 ```
 
-Match the file's existing query style if it does not use `screen`. Add a second test in `web/src/pages/Edit.test.tsx` covering the two boundaries this task could break — the dialog commit stays text, and the already-glyph buttons do not gain a second nested label:
+Add a second test in `web/src/pages/Edit.test.tsx` rendering `EntrypointForm` (which already renders `保存`, `上移`, and `删除绑定`):
 
 ```tsx
 it('keeps 保存 as text and leaves the existing icon labels alone', () => {
-  const html = renderToStaticMarkup(<EditPage /* the fixture this file already builds */ />);
-  expect(html).toContain('保存');
-  expect(html.split('aria-label="上移"').length - 1).toBe(1);
-  expect(html.split('aria-label="删除绑定"').length - 1).toBe(1);
+  const html = renderToStaticMarkup(<EntrypointForm /* existing fixture */ />);
+  expect(html).toContain('>保存<');
+  expect(html.split('aria-label="上移"').length - 1).toBe(2);
+  expect(html.split('aria-label="删除绑定"').length - 1).toBe(2);
 });
 ```
 
@@ -468,7 +476,7 @@ Expected: FAIL — the `aria-label` nodes are absent.
 
 - [ ] **Step 3: Convert both pages**
 
-Same substitution as Task 5. In `Edit.tsx` the `保存` buttons stay text; convert `断开` only where it stands alone in a toolbar.
+Same substitution as Task 5, preserving `type="primary"`, `type="dashed" block`, `type="link"`, `loading`, `disabled`, `danger`, and `style`. In `Edit.tsx` the `保存` buttons stay text; convert all three `断开` buttons (`1484, 1534, 1571`).
 
 - [ ] **Step 4: Retarget the assertions these two page tests make about those labels**
 
@@ -493,13 +501,14 @@ git commit -m "feat(web): make the sessions and edit actions icon-only"
 - Modify: `web/src/components/RequestDetail.tsx:201` (`复制`)
 - Modify: `web/src/components/NotificationBell.tsx:27` (`清除`)
 - Modify: `AGENTS.md` (the web invariant added by the previous change)
+- Test: `web/src/components/NotificationBell.test.tsx`, `web/src/components/RequestDetail.test.tsx`
 
 **Interfaces:**
 - Consumes: `IconAction` from Task 4.
 
 - [ ] **Step 1: Convert the three buttons**
 
-`退出` → `LogoutOutlined`, `复制` → `CopyOutlined`, `清除` → `ClearOutlined`. The notification popover's `清除` is a `type="link"` button: pass `type="link"` through so it keeps its place in the popover header.
+`退出` → `LogoutOutlined`, `复制` → `CopyOutlined`, `清除` → `ClearOutlined`. The notification popover's `清除` is a `type="link"` button and `App.tsx`'s `退出` is a `block` button: pass `type="link"` / `block` through so they keep their layout. Update `NotificationBell.test.tsx` and `RequestDetail.test.tsx` to assert `aria-label`.
 
 - [ ] **Step 2: Extend the AGENTS.md invariant**
 
@@ -542,7 +551,7 @@ Expected: all pass. The Go side is untouched but the embedded bundle is rebuilt.
 
 - [ ] **Step 2: Confirm nothing that should stay text became a glyph**
 
-Run: `cd web && grep -rn "保存\|确定\|取消\|关闭\|登录\|重命名\|模型\|会话" src --include=*.tsx | grep -c IconAction`
+Run a multi-line check ensuring no `IconAction` carries a kept-as-text label (`保存`, `确定`, `取消`, `关闭`, `登录`, `重命名`, `模型`, `会话`, `捕获`, `重置统计`).
 Expected: `0`.
 
 - [ ] **Step 3: Look at the pages**
