@@ -494,10 +494,24 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
 - Node-forwarded responses carry `X-Cuttle-Request-ID` equal to the stats
   `requestId` (the x `sid`). Gateway-generated 502/503 responses and request-side
   failures without a response are a documented v1 gap.
-- Captures live in `request_captures` beside `requests`. `off` creates nothing;
-  `errors` buffers all and persists failures; `sample` persists a subset; rules
-  override the policy. `maxBytes` bounds each preview field and `capture.retain`
-  bounds rows. Never capture headers.
+- Captures live in `request_captures` beside `requests`. `stats.capture.mode`
+  is a ladder, `off < header < errors < sample`: `off` creates nothing, and
+  from `header` upward every recorded request gets a row; the rung only
+  decides bodies (`header` none, `errors` failures only, `sample` a random
+  subset), and rules override the policy for bodies. The header snapshot is
+  synthesized by the recorder at record time, not through the body-capture
+  session lifecycle, so unrouted requests get one too and `maxSessions` is
+  not consumed. Every header is captured by default, credentials included and
+  not special-cased; `capture.headerNames` is a narrowing list (empty/absent
+  means every header, non-empty keeps exactly those names). The four maps
+  (`requestHeaders`, `requestHeadersForwarded`, `responseHeadersOriginal`,
+  `responseHeaders`) are clipped together at 16 KiB, a clip appends
+  `headerSnapshot` to `truncatedFields`, and the forwarded side carries the
+  provider key whenever that header is listed because `build.go` injects it.
+  `maxBytes` bounds each preview field and `capture.retain` bounds rows;
+  apply warns when `capture.retain > retainRequests`. `captured=1` means
+  "has body previews" (`hasBodyCapture`); `hasCapture` still means a capture
+  row exists.
 - Rollups store `cached_tokens`; `Store.ProviderUsage` aggregates them by
   provider for the Usage page. The column is additive; old rollup rows read 0
   cached tokens and are not backfilled.
@@ -604,6 +618,9 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
 - Sessions (the Requests page) has a `网关密钥` exact-id filter that shows key
   names, labels rows with `key:<gatewayKeyName>` and shows the key label in the
   detail.
+- The Sessions body-capture filter (`captured=1`) and its `已捕获正文` badge
+  read `hasBodyCapture` ("has body previews"), not `hasCapture`; a headers-only
+  snapshot has `hasCapture` true and `hasBodyCapture` false.
 
 ## Testing
 

@@ -695,28 +695,51 @@ as unconfigured rows until normal rollup retention removes it.
 | `path` | `stats.sqlite` | SQLite database path |
 | `retainRequests` | `168h` | Raw request retention |
 | `retainRollups` | `2160h` | Aggregated rollup retention |
-| `capture.mode` | `off` | `off`, `errors` or `sample` |
+| `capture.mode` | `off` | `off`, `header`, `errors` or `sample` |
+| `capture.headerNames` | empty | Narrowing list of header names to store; empty means every header |
 | `capture.sampleRate` | `0.01` | Sample rate when mode is `sample` |
 | `capture.maxBytes` | `1048576` | Maximum bytes per preview field |
 | `capture.retain` | `24h` | Capture row retention |
 
-`errors` buffers every request but persists only failures (`status >= 400` or a
-non-empty error). `sample` persists a random subset. On-demand capture rules can
-be created from the Sessions page or `POST /api/captures`; they are
-time/limit-bounded, in-memory, and lost on restart. `stats.storeBody` is removed.
+`stats.capture.mode` is a ladder, `off < header < errors < sample`. `off`
+creates no capture rows. From `header` upward every recorded request gets a
+`request_captures` row, and the rung only decides which rows carry bodies:
+`header` stores no bodies, `errors` stores bodies for failures only
+(`status >= 400` or a non-empty error), and `sample` stores bodies for a random
+subset. Headers are stored in all three modes regardless of the rung.
+On-demand capture rules can be created from the Sessions page or
+`POST /api/captures`; they are time/limit-bounded, in-memory, lost on restart,
+and a matching rule still captures bodies for its request in any mode.
+`stats.storeBody` is removed.
 
-Captured failures also include an allowlisted header subset: `content-type`,
-`user-agent`, `retry-after`, `x-request-id`, `x-cuttle-request-id`,
-`x-opencode-session`, `cf-ray`, `anthropic-version`,
-`x-claude-code-agent-id`, `x-parent-session-id`, `x-openai-subagent`, and
-`anthropic-ratelimit-*` / `x-ratelimit-*`. The three agent headers are the
-subagent markers described under "Subagent traffic". Authorization, cookie,
-set-cookie and API-key headers are never stored.
+Each snapshot keeps four header maps: `requestHeaders` (client to cuttle),
+`requestHeadersForwarded` (cuttle to upstream), `responseHeadersOriginal`
+(upstream to cuttle) and `responseHeaders` (cuttle to client), so the
+difference between what the client sent and what the upstream received is
+visible without guessing.
 
-Captured bodies may contain prompts and tool arguments; keep capture off outside
-an investigation, use a short retention, and protect the admin session and
-database. Capture stores the bodies visible to the rewriter, not necessarily
-byte-identical wire bytes: x skips compressed SSE and chunked non-streaming
+Every header is captured by default, credentials included: `Authorization`,
+`cookie`, `set-cookie` and API-key headers are not special-cased. The
+forwarded side carries the provider key whenever that header is listed,
+because the gateway injects it into the forwarded request headers. Protecting
+the database is the operator's job. `stats.capture.headerNames` narrows the
+set: empty or absent means every header, while a non-empty list keeps exactly
+those names and nothing else. The four maps together are clipped at a 16 KiB
+budget; a clip appends `headerSnapshot` to `truncatedFields`.
+
+A Claude Code-shaped request produced a four-map snapshot of roughly
+1.5-2 KB, so 10k requests a day over the 24h `capture.retain` default is on
+the order of 20 MB. `capture.retain` (24h) is shorter than
+`stats.retainRequests` (168h), so a snapshot normally dies before its request
+row; match `capture.retain` to `retainRequests` when snapshots should last
+as long as their rows. The apply path logs a warning when
+`capture.retain > retainRequests`, because a snapshot that outlives its
+request row is unreachable.
+
+Captured bodies may contain prompts and tool arguments, captured headers may
+contain credentials; keep capture off outside an investigation, use a short
+retention, and protect the admin session and database. Capture stores the
+bodies visible to the rewriter, not necessarily byte-identical wire bytes: x skips compressed SSE and chunked non-streaming
 bodies over its `MaxChunkSize` (1 MiB default), and adds SSE framing after the
 rewriter.
 
@@ -1182,8 +1205,10 @@ and `key=<id>` (exact gateway key id). Request rows store ids and add resolved
 wins over the last stored label; an unknown entity falls back to its id); the
 Sessions list and detail show those names. Request detail includes an optional
 `capture` object and an optional `attempts` array of the discarded upstream
-attempts of that request (absent when there were none); the list only reports a
-cheap `hasCapture` flag and never carries `attempts`.
+attempts of that request (absent when there were none); the list only reports
+cheap `hasCapture` (a capture row exists) and `hasBodyCapture` flags and never
+carries `attempts`. `captured=1` means "has body previews" (`hasBodyCapture`),
+not merely a capture row.
 
 ### Subagent traffic
 
@@ -1200,8 +1225,9 @@ separately" below.
 | OpenCode | `x-session-affinity` / `X-Session-Id` (third-party providers), `x-opencode-session` (its own) | `x-parent-session-id` | Requires a build with anomalyco/opencode#43188 (2026-08-18): v1.18.16–v1.18.18 dropped all session headers, and forks such as Kilo predate the restore. Verified at the gateway with a synthetic child-session request; a live OpenCode child session has not been observed yet, so confirm it with a capture before relying on the measurement |
 | Codex | `session-id` / `thread-id` | `x-openai-subagent` (`review`, `compact`, `memory_consolidation`, `collab_spawn`, or a custom label) | Source-verified from the Codex client; whether it reaches a third-party base URL is unverified, so confirm it with a capture before relying on `subagent=codex` |
 
-The three marker headers are on the capture allowlist, so an on-demand capture
-shows the value that produced the class. The request row never stores them; the
+With the default empty `capture.headerNames`, the three marker headers are
+captured like every other header, so an on-demand capture shows the value
+that produced the class. The request row never stores them; the
 detail drawer shows `标记来源` when a request carried one, and the Sessions page
 has a `子代理` filter.
 
@@ -1363,8 +1389,8 @@ gap, as are request-side failures that produce no response.
 The Sessions page shows the structured rewriter fields (`inboundProtocol`,
 `errorStage`, `errorDirection`, `ssePhase`, `eventIndex`) and any captured
 original/rewritten previews. The Capture control creates a rule for a route
-and/or client-model glob; use the "captured only" filter to find rows if the
-client cannot report an ID.
+and/or client-model glob; use the body-preview filter (`captured=1`) to find
+rows with captured bodies if the client cannot report an ID.
 
 Request rows also carry diagnostics that do not require body capture: `uri`,
 `method`, `clientIp`, `userAgent`, `upstream`, `errorClass`, `clientStatus`,

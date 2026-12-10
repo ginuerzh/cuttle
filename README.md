@@ -35,7 +35,7 @@ Whether you just want to rotate a few API keys or orchestrate multi-model routin
 ### 3. Observability & Reliability Inherited from GOST
 Built on top of the battle-tested **[GOST](https://github.com/go-gost/gost)** networking and forwarding engine, Cuttle inherits resilient connection handling, node health marking, and automatic failure eviction—extended with purpose-built LLM observability:
 - **Real-Time Streaming Metrics**: Live WebSocket updates with lookback windows down to 1 minute, tracking throughput, P50/P95 latency percentiles, token volume, and cache hit rates.
-- **End-to-End Troubleshooting**: Every request gets a correlation ID (`X-Cuttle-Request-ID`), structured error classification, **streaming truncation detection** (catching silent mid-stream drops behind HTTP 200), and on-demand body capture with strict credential allowlist scrubbing.
+- **End-to-End Troubleshooting**: Every request gets a correlation ID (`X-Cuttle-Request-ID`), structured error classification, **streaming truncation detection** (catching silent mid-stream drops behind HTTP 200), and header/body capture whose ladder (`header`/`errors`/`sample`) stores a per-request header snapshot from `header` upward — every header by default, credentials included, unless `stats.capture.headerNames` narrows the set.
 - **Local Usage + Live Upstream Balance Curves**: Embedded SQLite stores per-key and per-provider usage history, while a background sampler fetches and plots real upstream balances and quota windows (including DeepSeek, OpenRouter, CommandCode, and OpenCode Go).
 
 ---

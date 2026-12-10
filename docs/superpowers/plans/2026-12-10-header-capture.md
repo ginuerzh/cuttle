@@ -504,9 +504,9 @@ git commit -m "docs: document the capture ladder and per-request header snapshot
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — complete.
+- Repo + commit SHA: cuttle — see git log for this task's commit.
+- Files actually changed: `docs/reference.md` (four-rung ladder table and prose, `headerNames`, four header maps, provider key on the forwarded side, 16 KiB clip/`headerSnapshot`, ~1.5-2 KB measured snapshot and ~20 MB/day cost, `capture.retain` vs `retainRequests` advice and apply warning, `captured=1`/`hasBodyCapture` semantics, marker-header and request-correlation wording), `AGENTS.md` (Stats capture invariant rewritten; Web Sessions body-capture filter/badge invariant added), `example.yaml` (ladder comments and commented `headerNames`), `README.md` (troubleshooting bullet no longer promises allowlist scrubbing), and this plan record.
+- Tests/commands and results: `GOWORK=off go test ./internal/config -count=1` → ok (`example.yaml` still loads unchanged). `cd web && npm run build` → ok. `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` → all packages ok.
+- Review findings and fixes: none (docs-only; controller review pending). Removed the false absolutes ("never stored" credential headers, "Never capture headers", allowlist scrub) in favour of the default-is-everything rule with `headerNames` as the narrowing control.
+- Deferred items/limitations: none.
