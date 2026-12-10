@@ -96,12 +96,12 @@ git commit -m "feat(config): add header capture mode and header name list"
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, this commit on `feat/header-capture` (final SHA recorded in the task report; a commit cannot contain its own SHA).
+- Files actually changed: `internal/config/config.go` (`Capture.HeaderNames *[]string`, `validHeaderName`, `normalizeHeaderNames`, `header` mode with raw-entry validation then normalization in `Validate`), `internal/admin/handlers_capture.go` (preserve stored `HeaderNames` when the PUT field is absent), `internal/config/config_test.go` (`TestCaptureHeaderModeAndNames`), `internal/admin/server_test.go` (tri-state steps in `TestPutStatsCapture`), and this plan record.
+- Tests/commands and results: RED `GOWORK=off go test ./internal/config -run TestCaptureHeaderModeAndNames -count=1` → build failed (`HeaderNames undefined`); GREEN same → ok. RED `GOWORK=off go test ./internal/admin -run TestPutStatsCapture -count=1` → FAIL (`headerNames after {"mode":"header",...} = <nil>, want [x-a]`); GREEN same → ok. Gate `GOWORK=off go test ./internal/config ./internal/admin -count=1` → both ok; `GOWORK=off go build ./...` → ok.
+- Review findings and fixes: none yet (controller review pending). Self-review note: normalization runs inside `Validate` after raw validation, because `Load` and the admin path both run `applyDefaults` before `Validate` — normalizing in `applyDefaults` would drop blank entries before they could be rejected.
+- Deferred items/limitations: none. Nothing reads `HeaderNames` yet (Tasks 2 and 5 wire it through).
 
 ---
 

@@ -99,11 +99,17 @@ const (
 )
 
 // Capture configures bounded request/response body capture.
+//
+// HeaderNames narrows the stored header snapshot: nil or an empty slice
+// means every header, a non-empty slice is the exact set. It is a pointer
+// so the admin API can tell an absent field (keep the stored list) from an
+// explicit empty list (every header).
 type Capture struct {
-	Mode       string   `yaml:"mode" json:"mode"`
-	SampleRate *float64 `yaml:"sampleRate" json:"sampleRate,omitempty"`
-	MaxBytes   int      `yaml:"maxBytes" json:"maxBytes"`
-	Retain     Duration `yaml:"retain" json:"retain"`
+	Mode        string    `yaml:"mode" json:"mode"`
+	SampleRate  *float64  `yaml:"sampleRate" json:"sampleRate,omitempty"`
+	MaxBytes    int       `yaml:"maxBytes" json:"maxBytes"`
+	Retain      Duration  `yaml:"retain" json:"retain"`
+	HeaderNames *[]string `yaml:"headerNames" json:"headerNames,omitempty"`
 }
 
 // Log controls the gateway logger. Level can change at runtime; format is
@@ -812,6 +818,41 @@ func validateHeaders(scope string, headers map[string]string) error {
 	return nil
 }
 
+// validHeaderName reports whether name, once trimmed, is an RFC 7230 token
+// usable as a header field name. "$" is rejected even though a token allows
+// it, so a literal "$" can never be mistaken for env expansion later.
+func validHeaderName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.Contains(name, "$") {
+		return false
+	}
+	return httpguts.ValidHeaderFieldName(name)
+}
+
+// normalizeHeaderNames trims, lower-cases and dedupes header names, keeping
+// first-seen order and dropping empties. A nil input stays nil; a non-nil
+// input yields a non-nil slice so an explicit empty list stays distinct
+// from an absent field.
+func normalizeHeaderNames(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for _, name := range in {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	return out
+}
+
 func validateProviderBaseURL(name, field, raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
@@ -1053,9 +1094,22 @@ func Validate(c *Config) error {
 		return fmt.Errorf("log.format must be json or text")
 	}
 	switch c.Stats.Capture.Mode {
-	case "", "off", "errors", "sample":
+	case "", "off", "header", "errors", "sample":
 	default:
-		return fmt.Errorf("stats.capture.mode must be off, errors or sample")
+		return fmt.Errorf("stats.capture.mode must be off, header, errors or sample")
+	}
+	// Validate every raw entry before normalizing, so a blank or invalid
+	// name is rejected wherever it appears instead of being silently
+	// dropped by normalization. Normalizing here (after validation)
+	// covers both Load and the admin ApplyDefaults -> Validate path.
+	if c.Stats.Capture.HeaderNames != nil {
+		for _, name := range *c.Stats.Capture.HeaderNames {
+			if !validHeaderName(name) {
+				return fmt.Errorf("stats.capture.headerNames: invalid header name %q", name)
+			}
+		}
+		normalized := normalizeHeaderNames(*c.Stats.Capture.HeaderNames)
+		c.Stats.Capture.HeaderNames = &normalized
 	}
 	if c.Stats.Capture.SampleRate != nil &&
 		(*c.Stats.Capture.SampleRate < 0 || *c.Stats.Capture.SampleRate > 1) {

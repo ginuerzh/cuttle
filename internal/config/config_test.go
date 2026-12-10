@@ -1908,6 +1908,79 @@ stats:
 	}
 }
 
+func TestCaptureHeaderModeAndNames(t *testing.T) {
+	// Mode "header" parses and survives defaults unchanged.
+	c, err := Load(writeConfig(t, `
+gateway:
+  listen: "127.0.0.1:0"
+stats:
+  capture:
+    mode: header
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Stats.Capture.Mode != "header" {
+		t.Fatalf("capture mode = %q, want header", c.Stats.Capture.Mode)
+	}
+	if c.Stats.Capture.HeaderNames != nil {
+		t.Fatalf("absent headerNames = %v, want nil", *c.Stats.Capture.HeaderNames)
+	}
+
+	// A bogus mode errors naming the field.
+	_, err = Load(writeConfig(t, `
+gateway:
+  listen: "127.0.0.1:0"
+stats:
+  capture:
+    mode: bogus
+`))
+	if err == nil || !strings.Contains(err.Error(), "stats.capture.mode") {
+		t.Fatalf("bogus mode error = %v, want one naming stats.capture.mode", err)
+	}
+
+	// Names are trimmed, lower-cased and deduped keeping first order.
+	c, err = Load(writeConfig(t, `
+gateway:
+  listen: "127.0.0.1:0"
+stats:
+  capture:
+    mode: header
+    headerNames: [" X-Corp-Trace ", "x-corp-trace", "Accept"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Stats.Capture.HeaderNames == nil {
+		t.Fatal("headerNames is nil, want normalized list")
+	}
+	got := *c.Stats.Capture.HeaderNames
+	want := []string{"x-corp-trace", "accept"}
+	if len(got) != len(want) {
+		t.Fatalf("headerNames = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("headerNames = %v, want %v", got, want)
+		}
+	}
+
+	// Every raw entry is validated, wherever it appears.
+	bad := []string{
+		`headerNames: ["bad name"]`,
+		`headerNames: [""]`,
+		`headerNames: ["a", ""]`,
+		`headerNames: ["a$b"]`,
+		"headerNames: [\"a\\x00b\"]",
+	}
+	for _, entry := range bad {
+		_, err := Load(writeConfig(t, "gateway:\n  listen: \"127.0.0.1:0\"\nstats:\n  capture:\n    mode: header\n    "+entry+"\n"))
+		if err == nil || !strings.Contains(err.Error(), "stats.capture.headerNames") {
+			t.Fatalf("%s: error = %v, want one naming stats.capture.headerNames", entry, err)
+		}
+	}
+}
+
 func TestLoadGatewayKeys(t *testing.T) {
 	t.Setenv("GW_KEY", "sk-gw-secret")
 	t.Setenv("GW_NAME", "claude-code")
