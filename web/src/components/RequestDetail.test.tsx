@@ -469,3 +469,25 @@ describe('RequestDetail header panels', () => {
     expect(html).toContain('aria-label="已截断"');
   });
 });
+
+describe('RequestDetail copy action', () => {
+  it('renders the requestId copy button as an icon-only action', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          requestId: 'req-copy-1',
+          sid: 'sid-1',
+          ts: '2026-11-08T12:00:00Z',
+          provider: 'p1',
+          model: 'm1',
+          status: 200,
+          durationMs: 10,
+          inputTokens: 1,
+          outputTokens: 1,
+        } as Parameters<typeof RequestDetail>[0]['request']}
+      />,
+    );
+    expect(html).toContain('aria-label="复制"');
+    expect(html).not.toContain('>复制<');
+  });
+});

@@ -1,8 +1,9 @@
-import { BellOutlined } from '@ant-design/icons';
+import { BellOutlined, ClearOutlined } from '@ant-design/icons';
 import { Badge, Button, Empty, Popover, Typography } from 'antd';
 import { translate as t } from '../i18n';
 import type { AppNotification } from '../notifications';
 import { formatDateTime } from '../time';
+import { IconAction } from './IconAction';
 
 interface NotificationListProps {
   items: AppNotification[];
@@ -23,9 +24,7 @@ export function NotificationList({ items, onClear }: NotificationListProps) {
         }}
       >
         <Typography.Text strong>{t('通知')}</Typography.Text>
-        <Button size="small" type="link" disabled={items.length === 0} onClick={onClear}>
-          {t('清除')}
-        </Button>
+        <IconAction size="small" type="link" label={t('清除')} icon={<ClearOutlined />} disabled={items.length === 0} onClick={onClear} />
       </div>
       {items.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无通知')} />

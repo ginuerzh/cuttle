@@ -22,6 +22,7 @@ describe('NotificationList', () => {
     const html = renderToStaticMarkup(<NotificationList items={[]} onClear={() => undefined} />);
 
     expect(html).toContain('暂无通知');
+    expect(html).toContain('aria-label="清除"');
     expect(html).toContain('disabled');
   });
 

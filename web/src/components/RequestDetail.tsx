@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Button, Collapse, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
+import { Collapse, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
 import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
@@ -8,6 +9,7 @@ import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
 import { useIsMobile } from './useIsMobile';
+import { IconAction } from './IconAction';
 import { StatusHint, TruncatedHint } from './statusIcons';
 
 function Preview({ label, text, truncated }: { label: string; text?: string; truncated?: boolean }) {
@@ -197,9 +199,7 @@ export function RequestDetail({ request }: { request: RequestRow }) {
         <Descriptions.Item label="requestId">
           <Space>
             <span>{request.requestId}</span>
-            <Button size="small" onClick={() => void copyID(request.requestId)}>
-              {t('复制')}
-            </Button>
+            <IconAction size="small" label={t('复制')} icon={<CopyOutlined />} onClick={() => void copyID(request.requestId)} />
           </Space>
         </Descriptions.Item>
         <Descriptions.Item label="sid">{request.sid}</Descriptions.Item>
