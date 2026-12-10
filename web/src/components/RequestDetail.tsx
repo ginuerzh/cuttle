@@ -8,6 +8,7 @@ import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
 import { useIsMobile } from './useIsMobile';
+import { TruncatedHint } from './HintBadge';
 
 function Preview({ label, text, truncated }: { label: string; text?: string; truncated?: boolean }) {
   if (!text) return null;
@@ -15,7 +16,7 @@ function Preview({ label, text, truncated }: { label: string; text?: string; tru
     <div style={{ marginBottom: 12 }}>
       <Space size={8}>
         <Typography.Text strong>{label}</Typography.Text>
-        {truncated ? <Tag color="warning">{t('已截断')}</Tag> : null}
+        {truncated ? <TruncatedHint /> : null}
       </Space>
       <pre
         style={{
@@ -217,9 +218,14 @@ export function RequestDetail({ request }: { request: RequestRow }) {
         </Descriptions.Item>
         <Descriptions.Item label="stream">{request.stream ? t('是') : t('否')}</Descriptions.Item>
         <Descriptions.Item label={t('流式终止')}>
-          {request.stream
-            ? `${request.finishReason || '—'} / done=${request.sawDone ? t('是') : t('否')}${request.truncated ? ` / ${t('已截断')}` : ''}`
-            : '—'}
+          {request.stream ? (
+            <Space size={4}>
+              <span>{`${request.finishReason || '—'} / done=${request.sawDone ? t('是') : t('否')}`}</span>
+              {request.truncated ? <TruncatedHint /> : null}
+            </Space>
+          ) : (
+            '—'
+          )}
         </Descriptions.Item>
       </Descriptions>
 

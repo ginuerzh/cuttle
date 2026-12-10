@@ -16,6 +16,7 @@ import { createCaptureRule, deleteCaptureRule, getAlerts, getErrorSummary, getRe
 import { translate as t } from '../i18n';
 import type { Alert, CaptureRule, ConfigResponse, ErrorSummary, GatewayKey, RequestRow, SeriesResponse } from '../api/types';
 import { RequestDetailDrawer } from '../components/RequestDetail';
+import { TruncatedHint } from '../components/HintBadge';
 import { useIsMobile } from '../components/useIsMobile';
 import { ListCard } from '../components/ListCard';
 import { SessionChart } from '../components/SessionChart';
@@ -386,7 +387,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             subtitle={`${formatDateTime(r.ts)} · ${routeLabel} · ${providerLabel}${nodeLabel} · ${r.durationMs}ms · ${formatCount(r.inputTokens)}/${formatCount(r.outputTokens)} tok${r.effort && r.effort !== 'none' ? ` · effort ${r.effort}` : ''}${keyLabel ? ` · ${keyLabel}` : ''}${classLabel ? ` · ${classLabel}` : ''}${r.error ? ` · ${r.error}` : ''}`}
             tags={
               <Space size={4}>
-                {r.truncated ? <Tag color="volcano">{t('已截断')}</Tag> : null}
+                {r.truncated ? <TruncatedHint /> : null}
                 {captureLabel ? <Tag color="blue">{captureLabel}</Tag> : null}
                 {retry ? <Tag color="geekblue">{retry}</Tag> : null}
                 <Tag color={failed ? 'red' : r.status >= 300 ? 'orange' : 'green'}>{statusLabel(r)}</Tag>

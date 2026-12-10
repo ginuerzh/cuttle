@@ -280,6 +280,47 @@ describe('RequestDetail header pairs', () => {
     expect(html).toContain('请求头');
     expect(html).toContain('已截断');
   });
+
+  it('renders a truncated preview as a glyph, not a text tag', () => {
+    setActiveLang('en-US');
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:headers',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestOriginal: '{"x":1}',
+            truncatedFields: ['requestOriginal'],
+          },
+        }}
+      />,
+    );
+    setActiveLang('zh-CN');
+    // Exactly one badge, in the preview heading. `base` carries no `truncated`,
+    // so the 流式终止 suffix cannot be the source and this covers the Preview path.
+    expect(html.split('aria-label="Truncated"').length - 1).toBe(1);
+    expect(html).not.toContain('已截断');
+  });
+
+  it('omits the truncation badge when truncatedFields names another field', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:headers',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: { 'x-a': '1' },
+            truncatedFields: ['requestOriginal'],
+          },
+        }}
+      />,
+    );
+    expect(html).not.toContain('aria-label="已截断"');
+  });
 });
 
 describe('RequestDetail subagent marker', () => {
