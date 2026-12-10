@@ -16,7 +16,7 @@ import { createCaptureRule, deleteCaptureRule, getAlerts, getErrorSummary, getRe
 import { translate as t } from '../i18n';
 import type { Alert, CaptureRule, ConfigResponse, ErrorSummary, GatewayKey, RequestRow, SeriesResponse } from '../api/types';
 import { RequestDetailDrawer } from '../components/RequestDetail';
-import { TruncatedHint } from '../components/HintBadge';
+import { TruncatedHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 import { ListCard } from '../components/ListCard';
 import { SessionChart } from '../components/SessionChart';
