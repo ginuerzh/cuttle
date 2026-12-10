@@ -126,7 +126,7 @@ describe('GatewayKeysPage rename', () => {
     const addView = render(<GatewayKeysPage />);
     await settle();
     act(() => {
-      buttonByText(addView.container, '添加网关密钥').click();
+      (addView.container.querySelector('button[aria-label="添加网关密钥"]') as HTMLButtonElement).click();
     });
     const modal = document.body.querySelector('.ant-modal');
     expect(modal).not.toBeNull();

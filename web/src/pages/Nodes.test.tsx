@@ -61,4 +61,18 @@ describe('NodesPage', () => {
     const html = renderToStaticMarkup(<NodesPage config={config} onReload={async () => undefined} />);
     expect(html).toContain('未连接');
   });
+
+  it('renders the row actions as glyphs with accessible names', () => {
+    const config = {
+      providers: [],
+      nodes: [{ id: 'n_0000000001', name: 'n', provider: '', model: 'm1' }],
+      routes: [],
+      entrypoints: [],
+    } as unknown as ConfigResponse;
+    const html = renderToStaticMarkup(<NodesPage config={config} onReload={async () => undefined} />);
+    expect(html).toContain('aria-label="编辑"');
+    expect(html).toContain('aria-label="删除"');
+    expect(html).not.toContain('>编辑<');
+    expect(html).not.toContain('>删除<');
+  });
 });

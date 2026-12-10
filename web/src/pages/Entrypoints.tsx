@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Drawer, Empty, Popconfirm, Space, Typography, message } from 'antd';
+import { Card, Drawer, Empty, Popconfirm, Space, Typography, message } from 'antd';
+import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { getEntrypointHealth, getSubagentHealth, putEntrypoints } from '../api/client';
 import { translate as t } from '../i18n';
 import type { ConfigResponse, Entrypoint, EntrypointHealth, SubagentHealthRow } from '../api/types';
@@ -7,6 +8,7 @@ import { entityLabel, labelMap, type LabelMap } from '../labels';
 import { AddEntrypointModal, EntrypointForm } from './Edit';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { IconAction } from '../components/IconAction';
 import { StatusHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 
@@ -136,9 +138,7 @@ export function EntrypointsPage({
         <Typography.Title level={4} style={{ margin: 0 }}>
           {t('入口')}
         </Typography.Title>
-        <Button type="primary" onClick={() => setAdding(true)}>
-          {t('添加')}
-        </Button>
+        <IconAction type="primary" label={t('添加')} icon={<PlusOutlined />} onClick={() => setAdding(true)} />
       </Space>
       <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
         {t('用 ↑ ↓ 调整顺序。具体匹配的入口优先进入路由决策；顺序仅在特异度相同时决胜。')}
@@ -150,11 +150,11 @@ export function EntrypointsPage({
           subtitle={entrypointSubtitle(e, routeNames, healthById.get(e.id))}
           actions={
             <>
-              <Button size="small" disabled={i === 0} onClick={() => void move(i, i - 1)}>↑</Button>
-              <Button size="small" disabled={i === config.entrypoints.length - 1} onClick={() => void move(i, i + 1)}>↓</Button>
-              <Button size="small" onClick={() => setEditing(i)}>{t('编辑')}</Button>
+              <IconAction size="small" label={t('上移')} icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => void move(i, i - 1)} />
+              <IconAction size="small" label={t('下移')} icon={<ArrowDownOutlined />} disabled={i === config.entrypoints.length - 1} onClick={() => void move(i, i + 1)} />
+              <IconAction size="small" label={t('编辑')} icon={<EditOutlined />} onClick={() => setEditing(i)} />
               <Popconfirm title={t('删除入口 {name}?', { name: e.name })} onConfirm={() => void remove(i)}>
-                <Button size="small" danger>{t('删除')}</Button>
+                <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />
               </Popconfirm>
             </>
           }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Button, Drawer, Empty, Popconfirm, Space, Tag, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Drawer, Empty, Popconfirm, Space, Tag, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { IconAction } from '../components/IconAction';
 import { deleteRoute, getRouteHealth } from '../api/client';
 import { translate as t } from '../i18n';
 import type { ConfigResponse, Route, RouteHealth } from '../api/types';
@@ -57,9 +58,7 @@ export function RoutesPage({ config, onReload }: { config: ConfigResponse; onRel
         <Typography.Title level={4} style={{ margin: 0 }}>
           {t('路由')}
         </Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
-          {t('添加')}
-        </Button>
+        <IconAction type="primary" label={t('添加')} icon={<PlusOutlined />} onClick={() => setAdding(true)} />
       </Space>
       {config.routes.length === 0 ? <Empty /> : config.routes.map((r, i) => {
         const h = healthById.get(r.id);
@@ -78,9 +77,9 @@ export function RoutesPage({ config, onReload }: { config: ConfigResponse; onRel
             ) : null}
             actions={
               <>
-                <Button size="small" onClick={() => setEditing(r)}>{t('编辑')}</Button>
+                <IconAction size="small" label={t('编辑')} icon={<EditOutlined />} onClick={() => setEditing(r)} />
                 <Popconfirm title={t('删除 {name}?', { name: r.name })} onConfirm={() => void remove(r.id)}>
-                  <Button size="small" danger>{t('删除')}</Button>
+                  <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />
                 </Popconfirm>
               </>
             }
