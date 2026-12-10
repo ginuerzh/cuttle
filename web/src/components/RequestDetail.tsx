@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
+import { Button, Collapse, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
 import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
@@ -49,19 +49,15 @@ function Preview({ label, text, truncated }: { label: string; text?: string; tru
  * A direction with neither map, or with no keys at all, is hidden.
  */
 export function HeaderDirection({
-  title,
   beforeLabel,
   afterLabel,
   before,
   after,
-  truncated,
 }: {
-  title: string;
   beforeLabel: string;
   afterLabel: string;
   before?: Record<string, string>;
   after?: Record<string, string>;
-  truncated?: boolean;
 }) {
   const hasBefore = before !== undefined;
   const hasAfter = after !== undefined;
@@ -72,28 +68,18 @@ export function HeaderDirection({
 
   const byKey = (a: [string, string], b: [string, string]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
-  const heading = (
-    <Space size={6} style={{ marginBottom: 4 }}>
-      <Typography.Text strong>{title}</Typography.Text>
-      {truncated ? <TruncatedHint /> : null}
-    </Space>
-  );
-
   if (!hasBefore || !hasAfter) {
     const single = (hasBefore ? before : after) ?? {};
     return (
-      <>
-        {heading}
-        <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
-          {Object.entries(single)
-            .sort(byKey)
-            .map(([key, value]) => (
-              <Descriptions.Item key={key} label={key}>
-                <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
-              </Descriptions.Item>
-            ))}
-        </Descriptions>
-      </>
+      <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
+        {Object.entries(single)
+          .sort(byKey)
+          .map(([key, value]) => (
+            <Descriptions.Item key={key} label={key}>
+              <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
+            </Descriptions.Item>
+          ))}
+      </Descriptions>
     );
   }
 
@@ -109,40 +95,37 @@ export function HeaderDirection({
     </div>
   );
   return (
-    <>
-      {heading}
-      <Table
-        size="small"
-        bordered
-        pagination={false}
-        rowKey="name"
-        style={{ marginBottom: 12 }}
-        dataSource={rows}
-        columns={[
-          {
-            title: '',
-            dataIndex: 'name',
-            key: 'name',
-            render: (value: string) => (
-              <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
-            ),
-          },
-          {
-            title: '',
-            key: 'value',
-            render: (_: unknown, row: (typeof rows)[number]) =>
-              row.before === row.after
-                ? line(row.after, afterLabel, false)
-                : (
-                    <>
-                      {line(row.before, beforeLabel, false)}
-                      {line(row.after, afterLabel, true)}
-                    </>
-                  ),
-          },
-        ]}
-      />
-    </>
+    <Table
+      size="small"
+      bordered
+      pagination={false}
+      rowKey="name"
+      style={{ marginBottom: 12 }}
+      dataSource={rows}
+      columns={[
+        {
+          title: '',
+          dataIndex: 'name',
+          key: 'name',
+          render: (value: string) => (
+            <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
+          ),
+        },
+        {
+          title: '',
+          key: 'value',
+          render: (_: unknown, row: (typeof rows)[number]) =>
+            row.before === row.after
+              ? line(row.after, afterLabel, false)
+              : (
+                  <>
+                    {line(row.before, beforeLabel, false)}
+                    {line(row.after, afterLabel, true)}
+                  </>
+                ),
+        },
+      ]}
+    />
   );
 }
 
@@ -155,9 +138,15 @@ async function copyID(id: string) {
   }
 }
 
+/** How many rows a direction draws: the union of both maps' keys. */
+const headerCount = (a?: Record<string, string>, b?: Record<string, string>) =>
+  new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]).size;
+
 /** One request's full detail; shared by the Sessions page and the monitor panel. */
 export function RequestDetail({ request }: { request: RequestRow }) {
   const cap = request.capture;
+  const requestCount = headerCount(cap?.requestHeaders, cap?.requestHeadersForwarded);
+  const responseCount = headerCount(cap?.responseHeadersOriginal, cap?.responseHeaders);
   const attempts = request.attempts ?? [];
   const hasPreview = !!(
     cap?.requestOriginal ||
@@ -285,21 +274,40 @@ export function RequestDetail({ request }: { request: RequestRow }) {
               <Typography.Text code>{`${cap.requestSha256 || '—'} / ${cap.responseSha256 || '—'}`}</Typography.Text>
             </Descriptions.Item>
           </Descriptions>
-          <HeaderDirection
-            title={t('请求头')}
-            beforeLabel={t('客户端发送')}
-            afterLabel={t('转发到上游')}
-            before={cap.requestHeaders}
-            after={cap.requestHeadersForwarded}
-            truncated={isTruncated(cap, 'headerSnapshot')}
-          />
-          <HeaderDirection
-            title={t('响应头')}
-            beforeLabel={t('上游返回')}
-            afterLabel={t('返回客户端')}
-            before={cap.responseHeadersOriginal}
-            after={cap.responseHeaders}
-            truncated={isTruncated(cap, 'headerSnapshot')}
+          <Collapse
+            style={{ marginBottom: 12 }}
+            items={[
+              ...(requestCount > 0
+                ? [{
+                    key: 'request',
+                    label: `${t('请求头')} (${requestCount})`,
+                    extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
+                    children: (
+                      <HeaderDirection
+                        beforeLabel={t('客户端发送')}
+                        afterLabel={t('转发到上游')}
+                        before={cap.requestHeaders}
+                        after={cap.requestHeadersForwarded}
+                      />
+                    ),
+                  }]
+                : []),
+              ...(responseCount > 0
+                ? [{
+                    key: 'response',
+                    label: `${t('响应头')} (${responseCount})`,
+                    extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
+                    children: (
+                      <HeaderDirection
+                        beforeLabel={t('上游返回')}
+                        afterLabel={t('返回客户端')}
+                        before={cap.responseHeadersOriginal}
+                        after={cap.responseHeaders}
+                      />
+                    ),
+                  }]
+                : []),
+            ]}
           />
           {hasPreview ? (
             <>
