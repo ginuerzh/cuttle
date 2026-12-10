@@ -148,12 +148,12 @@ git commit -m "feat(capture): expose header policy and warn on capture retention
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, see git log for this task's commit.
+- Files actually changed: `internal/capture/capture.go` (`Policy.HeaderNames`, copy-on-store in `NewManager`/`SetPolicy`, `HeadersEnabled`, `HeaderNames`), `internal/capture/capture_test.go` (`TestHeadersEnabledFollowsMode`, `TestHeaderNamesReturnsCopy`), `internal/gateway/gateway.go` (`capturePolicy` passes `HeaderNames` through, `captureRetainWarning`, warn in the apply path), `internal/gateway/gateway_test.go` (`TestCaptureRetainWarning`, `TestCapturePolicyPassesHeaderNames`), and this plan record.
+- Tests/commands and results: RED `GOWORK=off go test ./internal/capture -run 'TestHeadersEnabled|TestHeaderNames' -count=1` → build failed (methods/field undefined); RED `GOWORK=off go test ./internal/gateway -run 'TestCaptureRetainWarning|TestCapturePolicyPassesHeaderNames' -count=1` → build failed (warning/field undefined). GREEN `GOWORK=off go test ./internal/capture ./internal/gateway -count=1` → both ok; `GOWORK=off go build ./...` → ok; `GOWORK=off go vet ./internal/capture/... ./internal/gateway/...` → ok.
+- Review findings and fixes: none yet (controller review pending). Self-review note: copying in `NewManager` as well as `SetPolicy` keeps the same no-alias invariant for a freshly constructed manager.
+- Deferred items/limitations: nothing consumes `HeadersEnabled`/`HeaderNames` yet (Task 5 wires them into the recorder); behaviour is unchanged apart from the new retention warning on apply.
 
 ---
 

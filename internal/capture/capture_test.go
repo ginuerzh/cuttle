@@ -234,6 +234,51 @@ func TestSSELastIgnoresSyntheticEnd(t *testing.T) {
 	}
 }
 
+func TestHeadersEnabledFollowsMode(t *testing.T) {
+	cases := []struct {
+		mode string
+		want bool
+	}{
+		{mode: "off", want: false},
+		{mode: "", want: false},
+		{mode: "header", want: true},
+		{mode: "errors", want: true},
+		{mode: "sample", want: true},
+		{mode: "HEADER", want: true},
+		{mode: " Errors ", want: true},
+		{mode: " SAMPLE ", want: true},
+		{mode: " Off ", want: false},
+	}
+	for _, tc := range cases {
+		m := testManager(Policy{Mode: tc.mode, MaxBytes: 64})
+		if got := m.HeadersEnabled(); got != tc.want {
+			t.Errorf("HeadersEnabled(mode=%q) = %v, want %v", tc.mode, got, tc.want)
+		}
+	}
+}
+
+func TestHeaderNamesReturnsCopy(t *testing.T) {
+	m := testManager(Policy{Mode: "header", MaxBytes: 64})
+	names := []string{"x-a"}
+	m.SetPolicy(Policy{Mode: "header", MaxBytes: 64, HeaderNames: names})
+	// Mutating the caller's slice after SetPolicy must not widen or change the set.
+	names[0] = "x-mutated"
+	got := m.HeaderNames()
+	if len(got) != 1 || got[0] != "x-a" {
+		t.Fatalf("HeaderNames() = %v, want [x-a]", got)
+	}
+	got[0] = "x-b"
+	again := m.HeaderNames()
+	if len(again) != 1 || again[0] != "x-a" {
+		t.Fatalf("HeaderNames() after mutating the returned slice = %v, want [x-a]", again)
+	}
+
+	unnarrowed := testManager(Policy{Mode: "header", MaxBytes: 64})
+	if got := unnarrowed.HeaderNames(); got != nil {
+		t.Fatalf("HeaderNames() with no narrowing = %v, want nil", got)
+	}
+}
+
 func TestRuleReasonInCapture(t *testing.T) {
 	m := testManager(Policy{Mode: "off", MaxBytes: 64})
 	if _, err := m.AddRule("fast", "claude-*", "investigate", 10, time.Hour); err != nil {
