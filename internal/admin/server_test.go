@@ -1235,3 +1235,57 @@ func TestPutStatsCapture(t *testing.T) {
 		t.Fatalf("partial capture = %+v", c)
 	}
 }
+
+// TestPutConfigPreservesHeaderNamesWhenAbsent pins the tri-state on the
+// wholesale config replacement path: a PUT /api/config that omits
+// stats.capture.headerNames must keep the stored list instead of silently
+// widening it to every header.
+func TestPutConfigPreservesHeaderNamesWhenAbsent(t *testing.T) {
+	_, rel, _, ts := newTestAdmin(t)
+	client, csrf := login(t, ts.URL)
+
+	body := `{"mode":"header","sampleRate":0.5,"maxBytes":65536,"retain":"12h","headerNames":["x-a","authorization"]}`
+	if resp := doJSON(t, client, http.MethodPut, ts.URL+"/api/stats/capture", body, csrf); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("put capture status = %d", resp.StatusCode)
+	}
+	if got := rel.cfg.Stats.Capture.HeaderNames; got == nil || len(*got) != 2 {
+		t.Fatalf("seeded headerNames = %v, want [x-a authorization]", got)
+	}
+
+	cfgResp := doJSON(t, client, http.MethodGet, ts.URL+"/api/config", "", "")
+	if cfgResp.StatusCode != http.StatusOK {
+		t.Fatalf("get config status = %d", cfgResp.StatusCode)
+	}
+	raw, err := io.ReadAll(cfgResp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view map[string]any
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatal(err)
+	}
+	statsView, ok := view["stats"].(map[string]any)
+	if !ok {
+		t.Fatalf("config stats = %T, want object: %s", view["stats"], raw)
+	}
+	captureView, ok := statsView["capture"].(map[string]any)
+	if !ok {
+		t.Fatalf("config stats.capture = %T, want object: %s", statsView["capture"], raw)
+	}
+	if _, ok := captureView["headerNames"]; !ok {
+		t.Fatalf("GET /api/config dropped headerNames: %s", raw)
+	}
+	delete(captureView, "headerNames")
+	putBody, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := doJSON(t, client, http.MethodPut, ts.URL+"/api/config", string(putBody), csrf); resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("put config status = %d: %s", resp.StatusCode, b)
+	}
+	got := rel.cfg.Stats.Capture.HeaderNames
+	if got == nil || len(*got) != 2 || (*got)[0] != "x-a" || (*got)[1] != "authorization" {
+		t.Fatalf("headerNames after PUT /api/config without the field = %v, want [x-a authorization]", got)
+	}
+}

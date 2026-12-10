@@ -52,7 +52,7 @@ type recordedAttemptHost struct {
 // decodeAttempts maps the recorded attempts onto the parent request, falling
 // back to its route, node and provider for any component an attempt did not
 // name.
-func decodeAttempts(req Request, b []byte, headerNames []string) []Attempt {
+func decodeAttempts(req Request, b []byte, headersEnabled bool, headerNames []string) []Attempt {
 	var host recordedAttemptHost
 	if err := json.Unmarshal(b, &host); err != nil || host.HTTP == nil || len(host.HTTP.Attempts) == 0 {
 		return nil
@@ -70,6 +70,10 @@ func decodeAttempts(req Request, b []byte, headerNames []string) []Attempt {
 			node = req.Node
 		}
 		msg := firstNonEmpty(a.Error, attemptMessage(a.ResponseBody))
+		var responseHeaders map[string]string
+		if headersEnabled {
+			responseHeaders = captureHeaders(http.Header(a.ResponseHeader), headerNames)
+		}
 		out = append(out, Attempt{
 			RequestID:       req.ID,
 			Attempt:         a.Attempt,
@@ -84,7 +88,7 @@ func decodeAttempts(req Request, b []byte, headerNames []string) []Attempt {
 			DurationMS:      a.DurationMS,
 			BytesIn:         a.BytesIn,
 			BytesOut:        a.BytesOut,
-			ResponseHeaders: captureHeaders(http.Header(a.ResponseHeader), headerNames),
+			ResponseHeaders: responseHeaders,
 			BodyPreview:     string(a.ResponseBody),
 		})
 	}
@@ -205,10 +209,12 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	req.Truncated = isTruncation(strings.ToLower(req.Error)) ||
 		(req.Stream && req.Error == "" && req.Status == 200 && !req.SawDone && req.FinishReason == "")
 	var headerNames []string
+	headersEnabled := false
 	if r.capture != nil {
+		headersEnabled = r.capture.HeadersEnabled()
 		headerNames = r.capture.HeaderNames()
 	}
-	req.Attempts = decodeAttempts(req, b, headerNames)
+	req.Attempts = decodeAttempts(req, b, headersEnabled, headerNames)
 
 	failed := req.Status >= 400 || req.Error != ""
 	var cap *capture.Capture

@@ -482,7 +482,8 @@ func TestRecorderRecordsDiscardedAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := NewRecorder(s, NewFacts(), nil, nil).Record(context.Background(), body); err != nil {
+	mgr := capture.NewManager(capture.Policy{Mode: "header"})
+	if err := NewRecorder(s, NewFacts(), nil, mgr).Record(context.Background(), body); err != nil {
 		t.Fatal(err)
 	}
 
@@ -508,6 +509,101 @@ func TestRecorderRecordsDiscardedAttempts(t *testing.T) {
 	}
 	if a.BodyPreview != `{"error":{"type":"rate_limit_error","message":"Rate limit exceeded."}}` {
 		t.Fatalf("attempt preview = %q", a.BodyPreview)
+	}
+}
+
+func TestRecorderAttemptHeadersFollowCaptureMode(t *testing.T) {
+	ctx := context.Background()
+	buildBody := func(sid string) []byte {
+		body, err := json.Marshal(map[string]any{
+			"sid":  sid,
+			"node": "r1/p1/n2",
+			"time": time.Now().UTC(),
+			"http": map[string]any{
+				"statusCode": 200,
+				"attempts": []map[string]any{{
+					"attempt":    0,
+					"node":       "r1/p1/n1",
+					"statusCode": 429,
+					"responseHeader": map[string][]string{
+						"Retry-After": {"30"},
+						"Set-Cookie":  {"session=secret"},
+					},
+					"responseBody": []byte("rate limited"),
+					"durationMs":   5,
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+
+	t.Run("off stores no attempt response headers", func(t *testing.T) {
+		s := newStore(t)
+		mgr := capture.NewManager(capture.Policy{Mode: "off"})
+		if err := NewRecorder(s, NewFacts(), nil, mgr).Record(ctx, buildBody("attempt-off")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.AttemptsForRequest(ctx, "attempt-off")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("attempts = %+v err=%v, want 1", got, err)
+		}
+		if len(got[0].ResponseHeaders) != 0 {
+			t.Fatalf("off-mode attempt headers = %+v, want none", got[0].ResponseHeaders)
+		}
+	})
+
+	t.Run("header stores every attempt response header including set-cookie", func(t *testing.T) {
+		s := newStore(t)
+		mgr := capture.NewManager(capture.Policy{Mode: "header"})
+		if err := NewRecorder(s, NewFacts(), nil, mgr).Record(ctx, buildBody("attempt-header")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.AttemptsForRequest(ctx, "attempt-header")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("attempts = %+v err=%v, want 1", got, err)
+		}
+		if got[0].ResponseHeaders["retry-after"] != "30" || got[0].ResponseHeaders["set-cookie"] != "session=secret" {
+			t.Fatalf("header-mode attempt headers = %+v, want retry-after and set-cookie", got[0].ResponseHeaders)
+		}
+	})
+}
+
+func TestRecordHeaderSnapshotDialFailureKeepsRequestHeaders(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	mgr := capture.NewManager(capture.Policy{Mode: "header"})
+	rec := NewRecorder(s, NewFacts(), nil, mgr)
+	// Dial failure: ro.HTTP is present with request headers but no response
+	// side at all (no response, no originalResponse).
+	httpPayload := map[string]any{
+		"statusCode": 0,
+		"request": map[string]any{"header": map[string][]string{
+			"Accept":     {"forwarded-accept"},
+			"User-Agent": {"cuttle/9.9"},
+		}},
+		"originalRequest": map[string]any{"header": map[string][]string{
+			"Accept":     {"client-accept"},
+			"User-Agent": {"client-ua"},
+		}},
+	}
+	if err := rec.Record(ctx, snapshotBody(t, "dial-fail", httpPayload, "r/p/n", "dial tcp: connect: connection refused")); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.GetCapture(ctx, "dial-fail")
+	if c == nil {
+		t.Fatal("dial failure wrote no capture")
+	}
+	if c.RequestHeaders["accept"] != "client-accept" || c.RequestHeaders["user-agent"] != "client-ua" {
+		t.Fatalf("client request headers = %+v", c.RequestHeaders)
+	}
+	if c.RequestHeadersForwarded["accept"] != "forwarded-accept" || c.RequestHeadersForwarded["user-agent"] != "cuttle/9.9" {
+		t.Fatalf("forwarded request headers = %+v", c.RequestHeadersForwarded)
+	}
+	if len(c.ResponseHeadersOriginal) != 0 || len(c.ResponseHeaders) != 0 {
+		t.Fatalf("response headers = original:%+v delivered:%+v, want none", c.ResponseHeadersOriginal, c.ResponseHeaders)
 	}
 }
 
