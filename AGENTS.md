@@ -577,6 +577,12 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   holding key ids; the create modal takes one name and value per key.
 - Admin UI source strings are Chinese and translated through
   `web/src/locales/en-US.ts`. Add both sides for new text.
+- Status hints are icons, not text: a hint carrying a single meaning
+  (truncated, disabled, stale, cached, …) renders through `HintBadge` — an
+  `@ant-design/icons` glyph whose localized string sits on the tooltip and on
+  `aria-label`. A translated text tag changes width between locales and shifts
+  everything after it, so the glyph is the default. Tags that carry data — an
+  api name, a count, a model id, an entity kind — stay text.
 - List pages use the shared `ListPage`/`ListCard` single-column layout. The
   navigation is a Drawer at every width.
 - Entrypoints reorder with up/down controls and save the whole list; routes no
