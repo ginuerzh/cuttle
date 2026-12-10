@@ -454,12 +454,12 @@ git commit -m "feat(web): compare request and response headers before and after 
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, see git log for this task's commit.
+- Files actually changed: `web/src/components/RequestDetail.tsx` (new `HeaderDirection` helper rendering each direction paired or flat), `web/src/components/RequestDetail.test.tsx` (three new header-pair tests), `web/src/locales/en-US.ts` (five new entries), and this plan record. No Go files, `pages/`, or sibling repositories touched.
+- Tests/commands and results: RED `cd web && npx vitest run src/components/RequestDetail.test.tsx` → 2 failed / 9 passed (paired labels missing; original-only response map not rendered). GREEN same → 11 passed. Full web gate `cd web && npx tsc --noEmit && npm test && npm run build` → tsc ok, 52 test files / 519 tests passed, build ok (bundle to `../internal/admin/dist`, git-ignored).
+- Review findings and fixes: none yet (controller review pending). Pair rules settled: both maps non-empty → paired table over the sorted union of keys, missing side shows `—`, a `已变更` tag marks any row whose two values differ (a one-sided key counts as differing); exactly one map populated → flat list sorted by key, with no pair labels and no marker (keeps pre-feature captures readable); neither map → direction hidden. Request pair is 客户端发送 vs 转发到上游 (`requestHeaders` vs `requestHeadersForwarded`); response pair is 上游返回 vs 返回客户端 (`responseHeadersOriginal` vs `responseHeaders`).
+- Deferred items/limitations: UI behaviour verified by TypeScript, Vitest and SSR markup only; no browser visual check. A header present with an empty-string value renders an empty cell rather than a dash (missing key only), which is intentional.
 
 ---
 

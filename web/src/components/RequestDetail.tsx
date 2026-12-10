@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Descriptions, Drawer, Space, Tag, Typography, message } from 'antd';
+import { Button, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
 import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
@@ -34,6 +34,87 @@ function Preview({ label, text, truncated }: { label: string; text?: string; tru
         {text}
       </pre>
     </div>
+  );
+}
+
+/**
+ * One header direction (request or response) from a capture. When both sides
+ * are present they render as a pair over the sorted union of keys, with a
+ * marker on rows whose values differ (including one-sided keys, whose missing
+ * side shows a dash). With only one side populated the headers render as a
+ * flat list without pair labels or markers, which keeps older captures (one
+ * map only) readable. A direction with neither map is hidden.
+ */
+function HeaderDirection({
+  title,
+  beforeLabel,
+  afterLabel,
+  before,
+  after,
+}: {
+  title: string;
+  beforeLabel: string;
+  afterLabel: string;
+  before?: Record<string, string>;
+  after?: Record<string, string>;
+}) {
+  const hasBefore = !!before && Object.keys(before).length > 0;
+  const hasAfter = !!after && Object.keys(after).length > 0;
+  if (!hasBefore && !hasAfter) return null;
+
+  const byKey = (a: [string, string], b: [string, string]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+  if (!hasBefore || !hasAfter) {
+    const single = (hasBefore ? before : after) ?? {};
+    return (
+      <>
+        <Typography.Text strong>{title}</Typography.Text>
+        <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
+          {Object.entries(single)
+            .sort(byKey)
+            .map(([key, value]) => (
+              <Descriptions.Item key={key} label={key}>
+                <Typography.Text code>{value}</Typography.Text>
+              </Descriptions.Item>
+            ))}
+        </Descriptions>
+      </>
+    );
+  }
+
+  const rows = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]))
+    .sort()
+    .map((name) => ({ name, before: before?.[name], after: after?.[name] }));
+  const cell = (value?: string) =>
+    value === undefined ? '—' : <Typography.Text code>{value}</Typography.Text>;
+  return (
+    <>
+      <Typography.Text strong>{title}</Typography.Text>
+      <Table
+        size="small"
+        bordered
+        pagination={false}
+        rowKey="name"
+        style={{ marginBottom: 12 }}
+        dataSource={rows}
+        columns={[
+          {
+            title: '',
+            dataIndex: 'name',
+            key: 'name',
+            render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+          },
+          { title: beforeLabel, dataIndex: 'before', key: 'before', render: cell },
+          { title: afterLabel, dataIndex: 'after', key: 'after', render: cell },
+          {
+            title: '',
+            key: 'changed',
+            render: (_: unknown, row: (typeof rows)[number]) =>
+              row.before !== row.after ? <Tag color="warning">{t('已变更')}</Tag> : null,
+          },
+        ]}
+      />
+    </>
   );
 }
 
@@ -171,30 +252,20 @@ export function RequestDetail({ request }: { request: RequestRow }) {
               <Typography.Text code>{`${cap.requestSha256 || '—'} / ${cap.responseSha256 || '—'}`}</Typography.Text>
             </Descriptions.Item>
           </Descriptions>
-          {cap.requestHeaders && Object.keys(cap.requestHeaders).length > 0 ? (
-            <>
-              <Typography.Text strong>{t('请求头')}</Typography.Text>
-              <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
-                {Object.entries(cap.requestHeaders).map(([key, value]) => (
-                  <Descriptions.Item key={key} label={key}>
-                    <Typography.Text code>{value}</Typography.Text>
-                  </Descriptions.Item>
-                ))}
-              </Descriptions>
-            </>
-          ) : null}
-          {cap.responseHeaders && Object.keys(cap.responseHeaders).length > 0 ? (
-            <>
-              <Typography.Text strong>{t('响应头')}</Typography.Text>
-              <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
-                {Object.entries(cap.responseHeaders).map(([key, value]) => (
-                  <Descriptions.Item key={key} label={key}>
-                    <Typography.Text code>{value}</Typography.Text>
-                  </Descriptions.Item>
-                ))}
-              </Descriptions>
-            </>
-          ) : null}
+          <HeaderDirection
+            title={t('请求头')}
+            beforeLabel={t('客户端发送')}
+            afterLabel={t('转发到上游')}
+            before={cap.requestHeaders}
+            after={cap.requestHeadersForwarded}
+          />
+          <HeaderDirection
+            title={t('响应头')}
+            beforeLabel={t('上游返回')}
+            afterLabel={t('返回客户端')}
+            before={cap.responseHeadersOriginal}
+            after={cap.responseHeaders}
+          />
           {hasPreview ? (
             <>
               <Preview label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />
