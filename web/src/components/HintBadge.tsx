@@ -1,17 +1,37 @@
 import { Tooltip } from 'antd';
 import { ScissorOutlined } from '@ant-design/icons';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { translate as t } from '../i18n';
 
+export type HintTone = 'warning' | 'danger' | 'info' | 'success' | 'muted';
+
+const TONE_COLOR: Record<HintTone, string> = {
+  warning: 'var(--gw-warning)',
+  danger: 'var(--gw-danger)',
+  info: 'var(--gw-info)',
+  success: 'var(--gw-success)',
+  muted: 'var(--gw-text-muted)',
+};
+
 /** A single-meaning status hint drawn as a glyph, so its width never depends on the locale. */
-export function HintBadge({ label, icon }: { label: string; icon: ReactNode }) {
+export function HintBadge({
+  label,
+  icon,
+  tone = 'warning',
+  style,
+}: {
+  label: string;
+  icon: ReactNode;
+  tone?: HintTone;
+  style?: CSSProperties;
+}) {
   return (
     <Tooltip title={label}>
       <span
         role="img"
         aria-label={label}
         tabIndex={0}
-        style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--gw-warning)' }}
+        style={{ display: 'inline-flex', alignItems: 'center', color: TONE_COLOR[tone], ...style }}
       >
         <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>
           {icon}
