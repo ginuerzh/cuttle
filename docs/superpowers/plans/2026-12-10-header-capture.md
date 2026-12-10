@@ -52,8 +52,8 @@ Each line is a condition the spec implies but does not spell out, and each has a
 `TestCaptureHeaderModeAndNames` in `internal/config/config_test.go`:
 - mode `header` parses and survives `applyDefaults` unchanged;
 - mode `bogus` errors with a message containing `stats.capture.mode`;
-- `headerNames: [" X-Corp-Trace ", "x-corp-trace", "", "Accept"]` normalizes to `["x-corp-trace", "accept"]`;
-- `headerNames: ["bad name"]`, `[""]`, `["a$b"]` and a name containing `\x00` each error with a message naming `stats.capture.headerNames`;
+- `headerNames: [" X-Corp-Trace ", "x-corp-trace", "Accept"]` normalizes to `["x-corp-trace", "accept"]`;
+- `headerNames: ["bad name"]`, `[""]`, `["a", ""]`, `["a$b"]` and a name containing `\x00` each error with a message naming `stats.capture.headerNames`;
 - absent `headerNames` leaves the field nil.
 
 - [ ] **Step 2: Run it and watch it fail**
@@ -63,7 +63,7 @@ Expected: FAIL — `header` is rejected by the existing mode switch.
 
 - [ ] **Step 3: Implement the field, normalization and validation**
 
-Add the field; call `normalizeHeaderNames` from `applyDefaults` when the pointer is non-nil; add `"header"` to the mode switch and change its message to `stats.capture.mode must be off, header, errors or sample`; validate every name with `validHeaderName` and reject a `$` in any name.
+Add the field; validate every raw entry with `validHeaderName` (blank after trim, `$`, control characters and non-token characters all error, wherever the entry appears) and only then normalize with `normalizeHeaderNames` (trim, lower-case, dedupe keeping first order); add `"header"` to the mode switch and change its message to `stats.capture.mode must be off, header, errors or sample`.
 
 - [ ] **Step 4: Run it and watch it pass**
 
@@ -179,7 +179,7 @@ git commit -m "feat(capture): expose header policy and warn on capture retention
 - `names == nil` → every header, keys lower-cased, values joined with `", "`;
 - `names == []string{"accept"}` → only `accept`;
 - `set-cookie: ["a=1, x", "b=2"]` → one key, value `a=1, x, b=2`, order preserved;
-- a header map summing past `maxHeaderSnapshotBytes` keeps whole pairs until the budget is exhausted, sets `truncated`, never exceeds the budget, and yields the same key set on a second run over the same input;
+- a header map whose charged size (`len(name)+len(value)+4` per pair) sums past `maxHeaderSnapshotBytes` keeps whole pairs until the budget is exhausted, sets `truncated`, keeps the charged sum within the budget, and yields the same key set on a second run over the same input;
 - a listed name absent from the map is simply absent.
 
 - [ ] **Step 2: Run and watch them fail**
