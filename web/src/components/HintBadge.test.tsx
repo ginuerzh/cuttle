@@ -32,4 +32,10 @@ describe('HintBadge', () => {
     expect(html).toContain('aria-label="旧数据"');
     expect(html).toContain('>x<');
   });
+
+  it('keeps the badge keyboard-focusable and hides the inner icon from assistive tech', () => {
+    const html = renderToStaticMarkup(<TruncatedHint />);
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('<span aria-hidden="true"');
+  });
 });

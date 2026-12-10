@@ -71,7 +71,7 @@ export function HeaderDirection({
   if (!hasBefore || !hasAfter) {
     const single = (hasBefore ? before : after) ?? {};
     return (
-      <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
+      <Descriptions size="small" column={1} bordered>
         {Object.entries(single)
           .sort(byKey)
           .map(([key, value]) => (
@@ -98,9 +98,9 @@ export function HeaderDirection({
     <Table
       size="small"
       bordered
+      showHeader={false}
       pagination={false}
       rowKey="name"
-      style={{ marginBottom: 12 }}
       dataSource={rows}
       columns={[
         {

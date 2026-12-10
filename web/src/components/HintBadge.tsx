@@ -10,9 +10,12 @@ export function HintBadge({ label, icon }: { label: string; icon: ReactNode }) {
       <span
         role="img"
         aria-label={label}
+        tabIndex={0}
         style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--gw-warning)' }}
       >
-        {icon}
+        <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>
+          {icon}
+        </span>
       </span>
     </Tooltip>
   );
