@@ -318,3 +318,18 @@ func TestRuleReasonInCapture(t *testing.T) {
 		t.Fatalf("reason = %q", cap.Reason)
 	}
 }
+
+func TestPolicySnapshotReturnsConsistentCopy(t *testing.T) {
+	m := testManager(Policy{Mode: " Header ", MaxBytes: 64, HeaderNames: []string{"accept"}})
+	snap := m.PolicySnapshot()
+	if snap.Mode != "header" || !snap.HeadersEnabled {
+		t.Fatalf("PolicySnapshot() = %+v, want mode=header headersEnabled=true", snap)
+	}
+	if len(snap.HeaderNames) != 1 || snap.HeaderNames[0] != "accept" {
+		t.Fatalf("PolicySnapshot().HeaderNames = %v, want [accept]", snap.HeaderNames)
+	}
+	snap.HeaderNames[0] = "mutated"
+	if again := m.PolicySnapshot(); again.HeaderNames[0] != "accept" {
+		t.Fatalf("PolicySnapshot() aliased internal slice: %v", again.HeaderNames)
+	}
+}

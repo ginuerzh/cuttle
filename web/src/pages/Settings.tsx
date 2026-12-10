@@ -64,6 +64,7 @@ export function SettingsPage({
         retain: v.retain,
         headerNames,
       });
+      captureForm.setFieldValue('headerNames', headerNames);
       message.success(t('捕获配置已保存'));
       onConfigSaved?.();
     } catch (err) {
@@ -123,6 +124,7 @@ export function SettingsPage({
           name="headerNames"
           label={t('请求头名称')}
           extra={t('留空保存全部请求头；填写后只保存列出的请求头')}
+          hidden={captureMode === 'off'}
         >
           <Select mode="tags" tokenSeparators={[',', ' ']} placeholder="x-custom, accept" />
         </Form.Item>

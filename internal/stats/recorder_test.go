@@ -1095,4 +1095,34 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 			t.Fatalf("TruncatedFields = %v, want %q", c.TruncatedFields, capture.FieldHeaderSnapshot)
 		}
 	})
+
+	t.Run("mode off with on-demand rule captures attempt response headers", func(t *testing.T) {
+		s := newStore(t)
+		mgr := capture.NewManager(capture.Policy{Mode: "off"})
+		if _, err := mgr.AddRule("r", "", "debug", 5, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := mgr.Start("off-rule", "r", "m"); !ok {
+			t.Fatal("rule did not start capture")
+		}
+		rec := NewRecorder(s, NewFacts(), nil, mgr)
+		httpPayload := snapshotHTTP(200)
+		httpPayload["attempts"] = []map[string]any{{
+			"attempt":        0,
+			"node":           "r/p/n",
+			"statusCode":     429,
+			"durationMs":     10,
+			"responseHeader": map[string][]string{"Retry-After": {"3"}},
+		}}
+		if err := rec.Record(ctx, snapshotBody(t, "off-rule", httpPayload, "r/p/n", "")); err != nil {
+			t.Fatal(err)
+		}
+		attempts, err := s.AttemptsForRequest(ctx, "off-rule")
+		if err != nil || len(attempts) != 1 {
+			t.Fatalf("attempts = %+v err=%v, want 1", attempts, err)
+		}
+		if attempts[0].ResponseHeaders["retry-after"] != "3" {
+			t.Fatalf("attempt headers = %+v, want retry-after=3", attempts[0].ResponseHeaders)
+		}
+	})
 }

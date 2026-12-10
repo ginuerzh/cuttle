@@ -181,5 +181,23 @@ describe('SettingsPage capture form', () => {
     expect(capture).toHaveBeenCalledWith(
       expect.objectContaining({ mode: 'errors', headerNames: ['x-corp-trace', 'accept'] }),
     );
+
+    const normalizedTags = Array.from(formItem!.querySelectorAll('.ant-select-selection-item')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(normalizedTags).toEqual(['x-corp-trace', 'accept']);
+  });
+
+  it('hides the header names field when capture mode is off', () => {
+    const offConfig = {
+      ...config,
+      stats: { capture: { mode: 'off', sampleRate: 0.01, maxBytes: 65536, retain: '24h' } },
+    } as unknown as ConfigResponse;
+    const { container } = render(<SettingsPage config={offConfig} onLogout={() => undefined} />);
+    const formItem = Array.from(container.querySelectorAll('.ant-form-item')).find(
+      (el) => el.querySelector('.ant-form-item-label')?.textContent?.trim() === '请求头名称',
+    );
+    expect(formItem).toBeDefined();
+    expect(formItem!.className).toContain('ant-form-item-hidden');
   });
 });

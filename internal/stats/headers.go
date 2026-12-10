@@ -31,8 +31,8 @@ func newHeaderBudget() *headerBudget {
 // lower-cased and multi-value headers are joined with
 // ", " in received order. Pairs are copied in sorted name order so the clip
 // is deterministic; each pair is charged len(name)+len(value)+4 against the
-// budget, and the first pair that would exceed the remaining budget sets
-// truncated and stops the copy. Returns nil when nothing was copied.
+// budget, and any pair that would exceed the remaining budget is skipped while
+// setting truncated, so one oversize header does not starve smaller headers. Returns nil when nothing was copied.
 func (b *headerBudget) capture(h http.Header, names []string) map[string]string {
 	if len(h) == 0 {
 		return nil
@@ -66,10 +66,13 @@ func (b *headerBudget) capture(h http.Header, names []string) map[string]string 
 		if hasNames && !allowed[name] {
 			continue
 		}
-		if _, seen := normalized[name]; !seen {
+		joined := strings.Join(values, ", ")
+		if prev, seen := normalized[name]; seen {
+			normalized[name] = prev + ", " + joined
+		} else {
 			keys = append(keys, name)
+			normalized[name] = joined
 		}
-		normalized[name] = strings.Join(values, ", ")
 	}
 	if len(keys) == 0 {
 		return nil
@@ -81,7 +84,7 @@ func (b *headerBudget) capture(h http.Header, names []string) map[string]string 
 		charge := len(name) + len(value) + 4
 		if charge > b.left {
 			b.truncated = true
-			break
+			continue
 		}
 		b.left -= charge
 		if out == nil {

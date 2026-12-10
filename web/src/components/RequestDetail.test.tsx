@@ -259,6 +259,27 @@ describe('RequestDetail header pairs', () => {
     expect(html).not.toContain('返回客户端');
     expect(html).not.toContain('已变更');
   });
+
+  it('shows a truncated tag when headerSnapshot is in truncatedFields', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:header',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: { 'x-a': '1' },
+            requestHeadersForwarded: { 'x-a': '1' },
+            truncatedFields: ['headerSnapshot'],
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain('请求头');
+    expect(html).toContain('已截断');
+  });
 });
 
 describe('RequestDetail subagent marker', () => {
