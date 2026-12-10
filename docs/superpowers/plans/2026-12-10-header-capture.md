@@ -522,3 +522,26 @@ git commit -m "docs: document the capture ladder and per-request header snapshot
 - Tests/commands and results: `GOWORK=off go test ./internal/stats ./internal/admin -count=1` → both ok. `cd web && npm run build` → ok. `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` → all packages ok.
 - Review findings and fixes: off-mode discarded attempts stored every response header; `PUT /api/config` silently cleared `headerNames`; plan records carried no SHAs. All fixed in this wave; Task 3's fix commit 82a5cc7d remains separate from its task commit 2b0ff34a. The pre-existing `TestRecorderRecordsDiscardedAttempts` used a nil capture manager (now off-equivalent for attempt headers), so it now runs under header mode to keep its header assertions.
 - Deferred items/limitations: none.
+
+---
+
+### SHA note after the merge
+
+PR #1 (`feat/header-capture`) was merged with a rebase, so every commit on the
+branch was rewritten. The SHAs quoted in the records above therefore no longer
+resolve on `main`; this is the one-to-one mapping, oldest first.
+
+| Original | On `main` |
+| --- | --- |
+| `93c3c039` (pre-flight plan fix) | `59269fbf` |
+| `b0ae0604` (Task 1) | `ef5f2401` |
+| `b830f3f1` (Task 2) | `470d765d` |
+| `2b0ff34a` (Task 3) | `669bb116` |
+| `82a5cc7d` (Task 3 fix) | `4de6c037` |
+| `788f5596` (Task 4) | `810c4226` |
+| `3a04270f` (Task 5) | `7d9657b8` |
+| `1bfd9f38` (Task 6) | `f10b5366` |
+| `9c5b85af` (Task 7) | `89c54c51` |
+| `0947dfe0` (Task 8) | `b27ab43c` |
+| `fb25bb8f` (whole-branch fix wave) | `927e7755` |
+| `2e275efa` (PR review findings, maintainer) | `feddcbe5` |
