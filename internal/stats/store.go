@@ -1151,10 +1151,7 @@ func (s *Store) PutCapture(ctx context.Context, requestID string, c *capture.Cap
 	if created.IsZero() {
 		created = time.Now()
 	}
-	hasBody := c.RequestOriginal != "" || c.RequestRewritten != "" ||
-		c.ResponseOriginal != "" || c.ResponseRewritten != "" ||
-		c.SSEFirstOriginal != "" || c.SSEFirstRewritten != "" ||
-		c.SSELastOriginal != "" || c.SSELastRewritten != ""
+	hasBody := captureHasBody(c)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO request_captures
 		(request_id, request_original, request_rewritten, response_original, response_rewritten,
 		 sse_first_original, sse_first_rewritten, sse_last_original, sse_last_rewritten,

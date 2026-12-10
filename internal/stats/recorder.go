@@ -52,7 +52,7 @@ type recordedAttemptHost struct {
 // decodeAttempts maps the recorded attempts onto the parent request, falling
 // back to its route, node and provider for any component an attempt did not
 // name.
-func decodeAttempts(req Request, b []byte) []Attempt {
+func decodeAttempts(req Request, b []byte, headerNames []string) []Attempt {
 	var host recordedAttemptHost
 	if err := json.Unmarshal(b, &host); err != nil || host.HTTP == nil || len(host.HTTP.Attempts) == 0 {
 		return nil
@@ -84,7 +84,7 @@ func decodeAttempts(req Request, b []byte) []Attempt {
 			DurationMS:      a.DurationMS,
 			BytesIn:         a.BytesIn,
 			BytesOut:        a.BytesOut,
-			ResponseHeaders: captureHeaders(http.Header(a.ResponseHeader), nil),
+			ResponseHeaders: captureHeaders(http.Header(a.ResponseHeader), headerNames),
 			BodyPreview:     string(a.ResponseBody),
 		})
 	}
@@ -114,6 +114,16 @@ func parseNodeName(name string) (route, provider, node string) {
 		node = parts[2]
 	}
 	return route, provider, node
+}
+
+// captureHasBody reports whether c carries any body preview. It is the
+// single has_body definition: PutCapture stores it and Record uses it to
+// decide whether a capture with no headers is still worth keeping.
+func captureHasBody(c *capture.Capture) bool {
+	return c.RequestOriginal != "" || c.RequestRewritten != "" ||
+		c.ResponseOriginal != "" || c.ResponseRewritten != "" ||
+		c.SSEFirstOriginal != "" || c.SSEFirstRewritten != "" ||
+		c.SSELastOriginal != "" || c.SSELastRewritten != ""
 }
 
 func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.RecordOption) error {
@@ -194,20 +204,42 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	}
 	req.Truncated = isTruncation(strings.ToLower(req.Error)) ||
 		(req.Stream && req.Error == "" && req.Status == 200 && !req.SawDone && req.FinishReason == "")
-	req.Attempts = decodeAttempts(req, b)
+	var headerNames []string
+	if r.capture != nil {
+		headerNames = r.capture.HeaderNames()
+	}
+	req.Attempts = decodeAttempts(req, b, headerNames)
 
+	failed := req.Status >= 400 || req.Error != ""
 	var cap *capture.Capture
 	if r.capture != nil {
 		if c, ok := r.capture.Finish(req.SID); ok {
 			cap = c
-			if ro.HTTP != nil {
-				cap.RequestHeaders = captureHeaders(clientRequestHeaders(&ro), nil)
-				cap.ResponseHeaders = captureHeaders(ro.HTTP.Response.Header, nil)
-			}
+		} else if r.capture.HeadersEnabled() {
+			// No body-capture session: synthesise a headers-only capture so
+			// every recorded request carries a snapshot from header upward.
+			cap = &capture.Capture{Reason: "mode:" + r.capture.Mode(), CreatedAt: time.Now()}
 		}
 	}
-	failed := req.Status >= 400 || req.Error != ""
 	if cap != nil && cap.OnError && !failed {
+		// Errors mode, success: keep the header snapshot, drop the bodies.
+		cap = &capture.Capture{Reason: cap.Reason, CreatedAt: cap.CreatedAt}
+	}
+	if cap != nil && ro.HTTP != nil {
+		budget := newHeaderBudget()
+		cap.RequestHeaders = budget.capture(clientRequestHeaders(&ro), headerNames)
+		cap.RequestHeadersForwarded = budget.capture(ro.HTTP.Request.Header, headerNames)
+		if ro.HTTP.OriginalResponse != nil {
+			cap.ResponseHeadersOriginal = budget.capture(ro.HTTP.OriginalResponse.Header, headerNames)
+		}
+		cap.ResponseHeaders = budget.capture(ro.HTTP.Response.Header, headerNames)
+		if budget.truncated {
+			cap.TruncatedFields = append(cap.TruncatedFields, capture.FieldHeaderSnapshot)
+		}
+	}
+	if cap != nil && !captureHasBody(cap) &&
+		len(cap.RequestHeaders) == 0 && len(cap.RequestHeadersForwarded) == 0 &&
+		len(cap.ResponseHeadersOriginal) == 0 && len(cap.ResponseHeaders) == 0 {
 		cap = nil
 	}
 
