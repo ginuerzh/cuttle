@@ -34,6 +34,7 @@ const (
 	FieldSSEFirstRewritten = "sseFirstRewritten"
 	FieldSSELastOriginal   = "sseLastOriginal"
 	FieldSSELastRewritten  = "sseLastRewritten"
+	FieldHeaderSnapshot    = "headerSnapshot"
 )
 
 // Policy is the global capture policy.
@@ -62,18 +63,20 @@ type Rule struct {
 
 // Capture is the bounded preview set persisted for one request.
 type Capture struct {
-	RequestOriginal   string            `json:"requestOriginal,omitempty"`
-	RequestRewritten  string            `json:"requestRewritten,omitempty"`
-	ResponseOriginal  string            `json:"responseOriginal,omitempty"`
-	ResponseRewritten string            `json:"responseRewritten,omitempty"`
-	SSEFirstOriginal  string            `json:"sseFirstOriginal,omitempty"`
-	SSEFirstRewritten string            `json:"sseFirstRewritten,omitempty"`
-	SSELastOriginal   string            `json:"sseLastOriginal,omitempty"`
-	SSELastRewritten  string            `json:"sseLastRewritten,omitempty"`
-	RequestSHA256     string            `json:"requestSha256,omitempty"`
-	ResponseSHA256    string            `json:"responseSha256,omitempty"`
-	RequestHeaders    map[string]string `json:"requestHeaders,omitempty"`
-	ResponseHeaders   map[string]string `json:"responseHeaders,omitempty"`
+	RequestOriginal         string            `json:"requestOriginal,omitempty"`
+	RequestRewritten        string            `json:"requestRewritten,omitempty"`
+	ResponseOriginal        string            `json:"responseOriginal,omitempty"`
+	ResponseRewritten       string            `json:"responseRewritten,omitempty"`
+	SSEFirstOriginal        string            `json:"sseFirstOriginal,omitempty"`
+	SSEFirstRewritten       string            `json:"sseFirstRewritten,omitempty"`
+	SSELastOriginal         string            `json:"sseLastOriginal,omitempty"`
+	SSELastRewritten        string            `json:"sseLastRewritten,omitempty"`
+	RequestSHA256           string            `json:"requestSha256,omitempty"`
+	ResponseSHA256          string            `json:"responseSha256,omitempty"`
+	RequestHeaders          map[string]string `json:"requestHeaders,omitempty"`
+	RequestHeadersForwarded map[string]string `json:"requestHeadersForwarded,omitempty"`
+	ResponseHeadersOriginal map[string]string `json:"responseHeadersOriginal,omitempty"`
+	ResponseHeaders         map[string]string `json:"responseHeaders,omitempty"`
 	// TruncatedFields lists the preview fields clipped to Policy.MaxBytes.
 	TruncatedFields []string  `json:"truncatedFields,omitempty"`
 	SSIEvents       int       `json:"sseEvents,omitempty"`
