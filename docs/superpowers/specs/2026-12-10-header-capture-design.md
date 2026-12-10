@@ -252,9 +252,9 @@ up to 1 MiB, so one request can contribute a megabyte of headers, and the
 ladder writes a row for every request. The snapshot is therefore bounded:
 the four maps together are clipped at a fixed budget (16 KiB is the
 proposed default; it is one constant, not a config field), and a clipped
-snapshot records `headerSnapshotTruncated` in `Capture.TruncatedFields`
-alongside the existing body-preview truncation. Headers are dropped in
-sorted name order so the clip is deterministic.
+snapshot records `headerSnapshot` in `Capture.TruncatedFields` alongside
+the existing body-preview truncation. Headers are dropped in sorted name
+order so the clip is deterministic.
 
 ### Nil and empty handling
 

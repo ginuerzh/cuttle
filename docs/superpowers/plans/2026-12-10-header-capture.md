@@ -1,0 +1,512 @@
+# Per-Request Header Capture Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Store a header snapshot for every recorded request, with both the pre- and post-rewrite sides, selected by a `capture.mode` ladder whose rungs differ only in which bodies are stored.
+
+**Architecture:** `stats.capture.mode` becomes `off < header < errors < sample`; from `header` upward every recorded request gets a `request_captures` row, and only the bodies vary. The snapshot is synthesized in `stats.Recorder.Record` — not in the capture session, which only exists for node-routed requests and is bounded by `maxSessions`. The header set is every header by default and narrows to `capture.headerNames` when that list is non-empty, clipped by a 16 KiB per-row budget.
+
+**Tech Stack:** Go 1.27 (stdlib only, no new deps), SQLite via the existing store, React 18 + Ant Design 5 + Vitest for the console.
+
+**Spec:** `docs/superpowers/specs/2026-12-10-header-capture-design.md`
+
+## Global Constraints
+
+- Every Go command runs with `GOWORK=off` from `/root/code/go-gost/cuttle`: `GOWORK=off go build ./...`, `GOWORK=off go vet ./...`, `GOWORK=off go test ./<pkg> -count=1`.
+- Web gate before any Go build that embeds the console: `cd web && npx tsc --noEmit && npm test && npm run build`.
+- No sibling-repository edits (`../x`, `../core`, `../llm-api-converter`) and no `go.mod` change.
+- Code, comments, docs and commit messages are English. UI source strings are Chinese and every one needs an `en-US.ts` entry.
+- Never weaken an existing assertion. `internal/stats/recorder_test.go:386-393` (credentials absent) is **inverted deliberately** in Task 3; say so in that commit message.
+- Every commit leaves `GOWORK=off go build ./... && go test ./...` green. Tasks are ordered for that reason; do not reorder them.
+- Commit after each task, including its Implementation record. Never push.
+
+## Review Focus
+
+Each line is a condition the spec implies but does not spell out, and each has a test assigned to the task that owns the code.
+
+1. A recorded row whose `ro.HTTP` is nil (dial failure before an HTTP object, non-HTTP protocol) — must not panic and must not write an all-empty capture row. *(Task 5)*
+2. A client sending a 1 MiB header block — the snapshot must clip at the budget, stay deterministic, and keep the row within it. *(Tasks 3, 5)*
+3. Multi-value headers such as `set-cookie` with embedded commas — joined in received order, never dropped or reordered. *(Task 3)*
+4. An admin `PUT /api/stats/capture` that omits `headerNames` (older console bundle) — must keep the stored list instead of silently widening to every header. *(Task 1)*
+5. An unrouted 502 (draft entrypoint, no node, `Manager.Start` never called) — must still get a snapshot. *(Task 5)*
+
+---
+
+### Task 1: `header` mode and `headerNames` in config, with tri-state admin save
+
+**Files:**
+- Modify: `internal/config/config.go` (`Capture` struct `:102-107`, `applyDefaults` `:616-628`, `Validate` `:1055-1068`)
+- Modify: `internal/admin/handlers_capture.go:63-77`
+- Test: `internal/config/config_test.go`, `internal/admin/server_test.go`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces:
+  - `config.Capture` gains `HeaderNames *[]string` with `yaml:"headerNames" json:"headerNames,omitempty"`. Nil means "no narrowing" (every header); a non-nil empty slice also means every header; a non-empty slice is the exact set.
+  - Valid `capture.mode` values: `off`, `header`, `errors`, `sample`.
+  - Unexported `normalizeHeaderNames(in []string) []string` — trim, lower-case, drop empties, dedupe keeping first order.
+  - Unexported `validHeaderName(name string) bool` — RFC 7230 token characters minus `$`, so a literal `$` can never be mistaken for env expansion later.
+
+- [ ] **Step 1: Write the failing config test**
+
+`TestCaptureHeaderModeAndNames` in `internal/config/config_test.go`:
+- mode `header` parses and survives `applyDefaults` unchanged;
+- mode `bogus` errors with a message containing `stats.capture.mode`;
+- `headerNames: [" X-Corp-Trace ", "x-corp-trace", "", "Accept"]` normalizes to `["x-corp-trace", "accept"]`;
+- `headerNames: ["bad name"]`, `[""]`, `["a$b"]` and a name containing `\x00` each error with a message naming `stats.capture.headerNames`;
+- absent `headerNames` leaves the field nil.
+
+- [ ] **Step 2: Run it and watch it fail**
+
+Run: `GOWORK=off go test ./internal/config -run TestCaptureHeaderModeAndNames -count=1`
+Expected: FAIL — `header` is rejected by the existing mode switch.
+
+- [ ] **Step 3: Implement the field, normalization and validation**
+
+Add the field; call `normalizeHeaderNames` from `applyDefaults` when the pointer is non-nil; add `"header"` to the mode switch and change its message to `stats.capture.mode must be off, header, errors or sample`; validate every name with `validHeaderName` and reject a `$` in any name.
+
+- [ ] **Step 4: Run it and watch it pass**
+
+Run: `GOWORK=off go test ./internal/config -run TestCaptureHeaderModeAndNames -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Write the failing admin tri-state test**
+
+Extend the `PUT /api/stats/capture` test in `internal/admin/server_test.go`: store `headerNames: ["x-a"]`; PUT `{"mode":"header","sampleRate":0.01,"maxBytes":65536,"retain":"24h"}` (no `headerNames`) and read the config back — still `["x-a"]`; PUT with `"headerNames": []` and expect nil or empty (every header); PUT with `["x-b"]` and expect exactly that.
+
+- [ ] **Step 6: Run it and watch it fail**
+
+Run: `GOWORK=off go test ./internal/admin -run TestPutStatsCapture -count=1`
+Expected: FAIL — the handler replaces the whole struct, so the first PUT clears the list.
+
+- [ ] **Step 7: Preserve stored names on an absent field**
+
+In `handlePutStatsCapture`'s `mutate` closure, copy the stored `HeaderNames` into `in` when `in.HeaderNames == nil`. Keep `[]` as a real explicit value.
+
+- [ ] **Step 8: Run it and watch it pass**
+
+Run: `GOWORK=off go test ./internal/config ./internal/admin -count=1`
+Expected: PASS.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add internal/config internal/admin
+git commit -m "feat(config): add header capture mode and header name list"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 2: header policy on the capture manager, and the retention warning
+
+**Files:**
+- Modify: `internal/capture/capture.go` (`Policy` `:44-51`, `SetPolicy` `:121-128`)
+- Modify: `internal/gateway/gateway.go:354-365` (`capturePolicy`) and `:421-424` (apply)
+- Test: `internal/capture/capture_test.go`, `internal/gateway/gateway_test.go`
+
+**Interfaces:**
+- Consumes: `config.Capture.HeaderNames` from Task 1.
+- Produces:
+  - `capture.Policy` gains `HeaderNames []string`.
+  - `func (m *Manager) HeadersEnabled() bool` — true for `header`, `errors` and `sample`; false for `off` and empty.
+  - `func (m *Manager) HeaderNames() []string` — a copy; nil when unnarrowed.
+  - `func captureRetainWarning(captureRetain, retainRequests time.Duration) string` in package gateway — "" when `captureRetain <= retainRequests` or `retainRequests` is zero, otherwise a message naming both durations.
+
+- [ ] **Step 1: Write the failing tests**
+
+`TestHeadersEnabledFollowsMode`: `off`/"" → false; `header`, `errors`, `sample` and their upper-case/space-padded forms → true.
+`TestHeaderNamesReturnsCopy`: set `["x-a"]`, mutate the returned slice, assert a second call still returns `["x-a"]`.
+`TestCaptureRetainWarning`: `24h` vs `168h` → ""; `200h` vs `168h` → non-empty containing both durations; `200h` vs `0` → "".
+
+- [ ] **Step 2: Run them and watch them fail**
+
+Run: `GOWORK=off go test ./internal/capture -run 'TestHeadersEnabled|TestHeaderNames' -count=1`
+Expected: FAIL — methods undefined.
+
+- [ ] **Step 3: Implement the accessors, the plumbing and the warning**
+
+`HeadersEnabled` reads `m.policy.Mode` under the existing mutex with the same lower/trim treatment `Start` uses. `SetPolicy` stores a copy of `HeaderNames`. `capturePolicy` passes the names through (dereference the pointer; nil stays nil). In the apply path, log `captureRetainWarning(...)` at warn level when non-empty.
+
+- [ ] **Step 4: Run and watch them pass**
+
+Run: `GOWORK=off go test ./internal/capture ./internal/gateway -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add internal/capture internal/gateway
+git commit -m "feat(capture): expose header policy and warn on capture retention"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 3: collect every header, bounded, and flip the credential assertions
+
+**Files:**
+- Rewrite: `internal/stats/headers.go`
+- Modify: `internal/stats/recorder.go:87` (attempt rows) and `:204-205` (capture headers) — pass `nil` names for now
+- Test: `internal/stats/headers_test.go` (new), `internal/stats/recorder_test.go:386-393`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces:
+  - `const maxHeaderSnapshotBytes = 16 << 10`.
+  - `type headerBudget struct { left int; truncated bool }`, `func newHeaderBudget() *headerBudget`, `func (b *headerBudget) capture(h http.Header, names []string) map[string]string`.
+  - `func captureHeaders(h http.Header, names []string) map[string]string` — one fresh budget, for callers that do not share one.
+  - The old `headerExact`, `headerPrefixes` and `allowedHeader` are deleted; `names == nil` or empty means every header.
+
+- [ ] **Step 1: Write the failing collector tests**
+
+`internal/stats/headers_test.go`, table-driven:
+- nil or empty header map → nil;
+- `names == nil` → every header, keys lower-cased, values joined with `", "`;
+- `names == []string{"accept"}` → only `accept`;
+- `set-cookie: ["a=1, x", "b=2"]` → one key, value `a=1, x, b=2`, order preserved;
+- a header map summing past `maxHeaderSnapshotBytes` keeps whole pairs until the budget is exhausted, sets `truncated`, never exceeds the budget, and yields the same key set on a second run over the same input;
+- a listed name absent from the map is simply absent.
+
+- [ ] **Step 2: Run and watch them fail**
+
+Run: `GOWORK=off go test ./internal/stats -run TestCaptureHeaders -count=1`
+Expected: FAIL — `captureHeaders` takes one argument.
+
+- [ ] **Step 3: Implement the collector and update the two call sites**
+
+Copy in sorted name order so the clip is deterministic; charge `len(name)+len(value)+4` per pair against `left`; mark `truncated` and stop when the next pair would exceed it. Return nil when nothing was copied. Pass `nil` from `recorder.go` for now: the policy wiring is Task 5's job.
+
+- [ ] **Step 4: Run and watch them pass**
+
+Run: `GOWORK=off go test ./internal/stats -run TestCaptureHeaders -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Invert the credential assertions**
+
+In `recorder_test.go:386-393`, the capture now stores `authorization` and `set-cookie` because nothing is filtered. Replace those two "must not contain" assertions with assertions that they **are** present with the expected values, and add a comment that the inverted expectation is the intended behavior of this change.
+
+- [ ] **Step 6: Run the package and the full gate**
+
+Run: `GOWORK=off go test ./internal/stats -count=1 && GOWORK=off go build ./... && GOWORK=off go test ./... -count=1`
+Expected: PASS. Any other test that pinned the old allowlist is updated here too; name each one in the commit message so the behavior change stays auditable.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add internal/stats
+git commit -m "feat(stats): store every header instead of an allowlist
+
+Inverts the assertions that authorization and set-cookie never reach a
+capture. Storing them is now the intended default: the header under
+investigation during an auth failure is usually the credential itself, and
+the operator owns the database.
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 4: capture fields, store columns and the `has_body` marker
+
+**Files:**
+- Modify: `internal/capture/capture.go` (`Capture` `:60-80`, field consts `:33-43`)
+- Modify: `internal/stats/store.go` (`ensureColumns` `:359-365`, `PutCapture` `:1145-1167`, capture scan `:1219-1224`, `captured` EXISTS `:1091` and `:1111`, `Request` `:66`)
+- Test: `internal/stats/store_test.go`
+
+**Interfaces:**
+- Consumes: nothing from earlier tasks.
+- Produces:
+  - `Capture.RequestHeadersForwarded`, `Capture.ResponseHeadersOriginal` — JSON `requestHeadersForwarded`, `responseHeadersOriginal`, `omitempty`.
+  - `const capture.FieldHeaderSnapshot = "headerSnapshot"`.
+  - `request_captures` columns `request_headers_forwarded TEXT NOT NULL DEFAULT '{}'`, `response_headers_original TEXT NOT NULL DEFAULT '{}'`, `has_body INTEGER NOT NULL DEFAULT 0`.
+  - `Request.HasBodyCapture bool` with JSON `hasBodyCapture,omitempty`.
+  - `captured=1` selects rows with `has_body = 1`.
+
+- [ ] **Step 1: Write the failing store tests**
+
+`TestCaptureForwardedHeadersRoundtrip`: put a capture with all four maps, read it back via the store's capture read, expect all four.
+`TestCapturedFilterMeansBody`: insert a header-only capture and a body capture, `Query` with `Filter{Captured: true}`, expect only the body row; expect `HasBodyCapture` true and false respectively.
+`TestOldCaptureRowsReadAsNoBody`: create the table without the new columns, let `ensureColumns` run, then a read yields `HasBodyCapture == false` and no error.
+
+- [ ] **Step 2: Run and watch them fail**
+
+Run: `GOWORK=off go test ./internal/stats -run 'TestCaptureForwardedHeaders|TestCapturedFilter|TestOldCaptureRows' -count=1`
+Expected: FAIL — unknown fields, and the filter still matches header-only rows.
+
+- [ ] **Step 3: Implement fields, columns, upsert, scan and the filter**
+
+`PutCapture` computes `has_body` as "any of the eight body-preview columns is non-empty". Add the two maps to the INSERT, the `ON CONFLICT` update list and the scan. Make both `EXISTS(SELECT 1 FROM request_captures ...)` predicates also require `has_body = 1`; leave `Request.HasCapture` as the plain row-exists answer.
+
+- [ ] **Step 4: Run and watch them pass**
+
+Run: `GOWORK=off go test ./internal/stats -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Run the full gate**
+
+Run: `GOWORK=off go build ./... && GOWORK=off go test ./... -count=1`
+Expected: PASS. Fix any admin test that assumed a header-only capture counts as captured; do not relax an assertion that is still correct.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add internal/capture/capture.go internal/stats
+git commit -m "feat(stats): store forwarded headers and mark rows that carry bodies"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 5: recorder synthesis — the mode ladder
+
+**Files:**
+- Modify: `internal/stats/recorder.go:199-224`
+- Test: `internal/stats/recorder_test.go`; end-to-end case in `internal/gateway/` beside `stream_compression_test.go`
+
+**Interfaces:**
+- Consumes: `Manager.HeadersEnabled()`, `Manager.HeaderNames()`, `newHeaderBudget`, `Capture.RequestHeadersForwarded`/`ResponseHeadersOriginal`, `FieldHeaderSnapshot`.
+- Produces: no new exported symbols; the behavior below.
+
+Behavior to pin, all through `Recorder.Record` with a hand-built `xrecorder.HandlerRecorderObject`:
+- mode `off`, `ro.HTTP` populated: no row.
+- mode `header`, success: one row, four maps filled where sources exist, all body previews empty, `has_body` false.
+- mode `header`: no capture session is created — `Manager.Finish(sid)` returns false afterwards, which is how the plan proves `maxSessions` is untouched.
+- mode `errors`, success: one row with headers and no bodies.
+- mode `errors`, failure: one row with headers and bodies.
+- mode `sample`, request the sampler skipped: one header row.
+- a matching rule in any mode: exactly one row with bodies and headers.
+- `ro.HTTP == nil`: no row, no panic.
+- all four maps empty and no bodies: no row.
+- unrouted 502 (`ro.HTTP` set, no node, no `Finish` session): header row written.
+- `headerNames` nil: `authorization` appears on both request sides and `set-cookie` on the response side.
+- `headerNames: ["accept"]`: only `accept` appears in all four maps, and a discarded-attempt row obeys the same set.
+- a 64 KiB header map: stored maps stay within budget and `TruncatedFields` contains `headerSnapshot`.
+
+- [ ] **Step 1: Write the failing table test**
+
+`TestRecordHeaderSnapshotByMode` in `internal/stats/recorder_test.go`, one case per bullet, reusing the existing harness and `Facts` setup.
+
+- [ ] **Step 2: Run and watch it fail**
+
+Run: `GOWORK=off go test ./internal/stats -run TestRecordHeaderSnapshotByMode -count=1`
+Expected: FAIL — no row is written without a session.
+
+- [ ] **Step 3: Implement the synthesis in `Record`**
+
+Take `Finish`; when it misses and `HeadersEnabled()` is true, build an empty `Capture` with `Reason: "mode:"+mode`; when `OnError && !failed`, rebuild it empty (dropping bodies); then, with `ro.HTTP != nil`, fill the four maps from one `headerBudget` (`clientRequestHeaders`, `Request.Header`, nil-guarded `OriginalResponse.Header`, `Response.Header`) using `HeaderNames()`, append `FieldHeaderSnapshot` when the budget truncated, and finally drop the capture when it holds neither bodies nor headers. Pass `HeaderNames()` at `recorder.go:87` as well so a discarded-attempt row obeys the same set. Leave the `PutCapture` call where it is.
+
+- [ ] **Step 4: Run and watch it pass**
+
+Run: `GOWORK=off go test ./internal/stats -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Write the failing end-to-end test**
+
+`TestHeaderSnapshotShowsForwardedDifference` in `internal/gateway`: gateway with `mode: header`, one node to an `httptest` upstream, a request carrying `Accept-Encoding: gzip` and a distinctive User-Agent. Assert the stored capture has `requestHeaders["accept-encoding"]` and the client User-Agent, and that `requestHeadersForwarded` has neither — the forwarded side carries the gateway User-Agent instead.
+
+- [ ] **Step 6: Run it and watch it fail**
+
+Run: `GOWORK=off go test ./internal/gateway -run TestHeaderSnapshotShowsForwardedDifference -count=1`
+Expected: FAIL naming the missing forwarded map.
+
+- [ ] **Step 7: Make it pass**
+
+Task 3's collector plus Step 3 wiring should already satisfy it; fix only what the failure names and add no new mechanism.
+
+- [ ] **Step 8: Run the full gate**
+
+Run: `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1`
+Expected: all packages PASS.
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add internal/stats internal/gateway
+git commit -m "feat(stats): snapshot headers for every request, both sides"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 6: console — settings, filter and badge
+
+**Files:**
+- Modify: `web/src/api/types.ts` (`Capture`, `Request`), `web/src/api/client.ts:78-85`
+- Modify: `web/src/pages/Settings.tsx:85-127`, `web/src/pages/Requests.tsx:333` and `:389`
+- Modify: `web/src/locales/en-US.ts`
+- Test: `web/src/pages/Settings.dom.test.tsx`, `web/src/pages/Requests.test.ts`
+
+**Interfaces:**
+- Consumes: `hasBodyCapture`, `headerNames` from Task 4.
+- Produces:
+  - `putStatsCapture(input: { mode: string; sampleRate: number; maxBytes: number; retain: string; headerNames: string[] })`.
+  - `Request.hasBodyCapture?: boolean`; `Capture.requestHeadersForwarded?`, `responseHeadersOriginal?`.
+
+- [ ] **Step 1: Write the failing web tests**
+
+`Settings.dom.test.tsx`: the mode select offers `off`/`header`/`errors`/`sample`, each with a one-line description; submitting sends `headerNames` as a lower-cased array split from a tags input, and `[]` when the field is empty.
+`Requests.test.ts`: "仅捕获正文" still maps to `captured=1`; a row with `hasBodyCapture` renders "已捕获正文" and one without does not.
+
+- [ ] **Step 2: Run and watch them fail**
+
+Run: `cd web && npx vitest run src/pages/Settings.dom.test.tsx src/pages/Requests.test.ts`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the console changes**
+
+Settings: add the `header` option with per-option descriptions, rename the section to `捕获`, add a `headerNames` selector in tags mode with the hint that an empty list stores every header. Requests: drive the badge and label from `hasBodyCapture`, keep the query parameter name `captured`. Add both locale entries.
+
+- [ ] **Step 4: Run and watch them pass**
+
+Run: `cd web && npx vitest run src/pages/Settings.dom.test.tsx src/pages/Requests.test.ts`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add web/src
+git commit -m "feat(web): expose the capture ladder and header names in settings"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 7: console — before/after header pairs in the detail drawer
+
+**Files:**
+- Modify: `web/src/components/RequestDetail.tsx:160-200`
+- Test: `web/src/components/RequestDetail.test.tsx`
+
+**Interfaces:**
+- Consumes: the four capture maps from Task 4.
+- Produces: no new exports.
+
+- [ ] **Step 1: Write the failing test**
+
+`RequestDetail.test.tsx`: with all four maps present the drawer renders one pair for the request direction (client-sent vs forwarded) and one for the response direction (received vs delivered); a key whose values differ carries the diff marker; a key present on one side only renders with an empty opposite cell; a direction with a single populated map renders without a pair and without a marker.
+
+- [ ] **Step 2: Run and watch it fail**
+
+Run: `cd web && npx vitest run src/components/RequestDetail.test.tsx`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the paired rendering**
+
+Render each direction as a two-column list over the sorted union of both maps; empty side renders a dash; marker when values differ. Hide a direction when neither map has entries.
+
+- [ ] **Step 4: Run and watch it pass**
+
+Run: `cd web && npx vitest run src/components/RequestDetail.test.tsx`
+Expected: PASS.
+
+- [ ] **Step 5: Run the full web gate**
+
+Run: `cd web && npx tsc --noEmit && npm test && npm run build`
+Expected: PASS, bundle written to `../internal/admin/dist`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add web/src
+git commit -m "feat(web): compare request and response headers before and after rewrites"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
+
+---
+
+### Task 8: documentation and the shipped example
+
+**Files:**
+- Modify: `docs/reference.md:693-721` and the request-correlation section around `:1354`
+- Modify: `AGENTS.md` (Stats invariants and Web invariants)
+- Modify: `example.yaml` (capture block) and `README.md` (troubleshooting bullet)
+
+**Interfaces:**
+- Consumes: the behavior from Tasks 1–7.
+- Produces: no code.
+
+- [ ] **Step 1: Rewrite the reference capture section**
+
+Replace the three-mode table with the four-rung ladder, one row per mode; state that every recorded request gets a snapshot from `header` upward; document `headerNames` as a narrowing list where empty means every header; replace the "Authorization, cookie, set-cookie and API-key headers are never stored" paragraph with the default-is-everything rule, the fact that the forwarded side carries the provider key, the 16 KiB budget, the measured ~1.5-2 KB per snapshot, and the advice to match `capture.retain` to `retainRequests`.
+
+- [ ] **Step 2: Rewrite the two AGENTS.md invariants**
+
+Stats: the ladder, the synthesized snapshot, the empty-means-every-header rule, the provider key on the forwarded side, the 16 KiB clip. Web: the filter and badge mean "has body previews".
+
+- [ ] **Step 3: Update `example.yaml` and README**
+
+`example.yaml`: describe the four modes and show a commented `headerNames`. README: the troubleshooting bullet stops promising an allowlist scrub.
+
+- [ ] **Step 4: Verify the shipped fixture still loads**
+
+Run: `GOWORK=off go test ./internal/config -count=1`
+Expected: PASS.
+
+- [ ] **Step 5: Run the full gates**
+
+Run: `cd web && npm run build` then `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1`
+Expected: all PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add docs/reference.md AGENTS.md example.yaml README.md
+git commit -m "docs: document the capture ladder and per-request header snapshots"
+```
+
+**Implementation record** (fill in when the task is done):
+- Date/status:
+- Repo + commit SHA:
+- Files actually changed:
+- Tests/commands and results:
+- Review findings and fixes:
+- Deferred items/limitations:
