@@ -42,6 +42,9 @@ type Policy struct {
 	SampleRate float64
 	MaxBytes   int
 	Retain     time.Duration
+	// HeaderNames narrows the stored header snapshot: nil or empty means
+	// every header, a non-empty slice is the exact set.
+	HeaderNames []string
 }
 
 // Rule is one in-memory on-demand capture rule.
@@ -108,6 +111,7 @@ func NewManager(p Policy) *Manager {
 	if p.MaxBytes <= 0 {
 		p.MaxBytes = 1048576
 	}
+	p.HeaderNames = copyHeaderNames(p.HeaderNames)
 	return &Manager{
 		policy:   p,
 		sessions: make(map[string]*session),
@@ -122,9 +126,40 @@ func (m *Manager) SetPolicy(p Policy) {
 	if p.MaxBytes <= 0 {
 		p.MaxBytes = 1048576
 	}
+	p.HeaderNames = copyHeaderNames(p.HeaderNames)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.policy = p
+}
+
+// HeadersEnabled reports whether the current mode stores header snapshots:
+// true for header, errors and sample, false for off and empty.
+func (m *Manager) HeadersEnabled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch strings.ToLower(strings.TrimSpace(m.policy.Mode)) {
+	case "header", "errors", "sample":
+		return true
+	default:
+		return false
+	}
+}
+
+// HeaderNames returns a copy of the configured header narrowing set, or nil
+// when the policy is unnarrowed.
+func (m *Manager) HeaderNames() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return copyHeaderNames(m.policy.HeaderNames)
+}
+
+func copyHeaderNames(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
 }
 
 // AddRule creates a bounded on-demand rule.

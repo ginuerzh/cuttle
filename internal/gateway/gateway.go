@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -356,12 +357,27 @@ func capturePolicy(c gwconfig.Capture) capture.Policy {
 	if c.SampleRate != nil {
 		rate = *c.SampleRate
 	}
-	return capture.Policy{
-		Mode:       c.Mode,
-		SampleRate: rate,
-		MaxBytes:   c.MaxBytes,
-		Retain:     time.Duration(c.Retain),
+	var names []string
+	if c.HeaderNames != nil {
+		names = *c.HeaderNames
 	}
+	return capture.Policy{
+		Mode:        c.Mode,
+		SampleRate:  rate,
+		MaxBytes:    c.MaxBytes,
+		Retain:      time.Duration(c.Retain),
+		HeaderNames: names,
+	}
+}
+
+// captureRetainWarning reports a capture retention that outlives the request
+// rows it describes: once a request row is pruned its capture snapshot is
+// unreachable, so the operator should match the two retentions.
+func captureRetainWarning(captureRetain, retainRequests time.Duration) string {
+	if retainRequests == 0 || captureRetain <= retainRequests {
+		return ""
+	}
+	return fmt.Sprintf("stats.capture.retain (%s) exceeds stats.retainRequests (%s); capture snapshots will outlive their request rows and become unreachable", captureRetain, retainRequests)
 }
 
 // statsMigrationTimeout bounds the one-time v1 identity rewrite, including the
@@ -419,6 +435,9 @@ func (g *Gateway) apply(cfg *gwconfig.Config) error {
 	g.forwarder.Forward(group)
 	if g.capture != nil {
 		g.capture.SetPolicy(capturePolicy(cfg.Stats.Capture))
+	}
+	if warning := captureRetainWarning(time.Duration(cfg.Stats.Capture.Retain), time.Duration(cfg.Stats.RetainRequests)); warning != "" {
+		g.log.Warnf("%s", warning)
 	}
 	if g.store != nil {
 		g.store.SetCaptureRetain(time.Duration(cfg.Stats.Capture.Retain))

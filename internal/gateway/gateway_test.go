@@ -473,3 +473,31 @@ func TestGatewayRequestIDMatchesStatsRow(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestCaptureRetainWarning(t *testing.T) {
+	if got := captureRetainWarning(24*time.Hour, 168*time.Hour); got != "" {
+		t.Fatalf("captureRetainWarning(24h, 168h) = %q, want empty", got)
+	}
+	got := captureRetainWarning(200*time.Hour, 168*time.Hour)
+	if got == "" {
+		t.Fatal("captureRetainWarning(200h, 168h) = empty, want a warning naming both durations")
+	}
+	if !strings.Contains(got, (200*time.Hour).String()) || !strings.Contains(got, (168*time.Hour).String()) {
+		t.Fatalf("captureRetainWarning(200h, 168h) = %q, want it to name both durations", got)
+	}
+	if got := captureRetainWarning(200*time.Hour, 0); got != "" {
+		t.Fatalf("captureRetainWarning(200h, 0) = %q, want empty", got)
+	}
+}
+
+func TestCapturePolicyPassesHeaderNames(t *testing.T) {
+	names := []string{"x-a", "accept"}
+	p := capturePolicy(gwconfig.Capture{Mode: "header", HeaderNames: &names})
+	if len(p.HeaderNames) != 2 || p.HeaderNames[0] != "x-a" || p.HeaderNames[1] != "accept" {
+		t.Fatalf("capturePolicy HeaderNames = %v, want [x-a accept]", p.HeaderNames)
+	}
+	p = capturePolicy(gwconfig.Capture{Mode: "header"})
+	if p.HeaderNames != nil {
+		t.Fatalf("capturePolicy HeaderNames with absent field = %v, want nil", p.HeaderNames)
+	}
+}
