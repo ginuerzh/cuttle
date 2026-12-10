@@ -238,7 +238,6 @@ export const enUS: Record<string, string> = {
   '转发到上游': 'Forwarded upstream',
   '上游返回': 'Received from upstream',
   '返回客户端': 'Delivered to client',
-  '已变更': 'Changed',
   '{errors} 错误 / {total} 会话': '{errors} errors / {total} sessions',
   'headers 必须是 JSON 对象': 'headers must be a JSON object',
   'header {name} 的值必须是字符串': 'header {name} must be a string',
