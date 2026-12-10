@@ -80,6 +80,7 @@ export function putStatsCapture(input: {
   sampleRate: number;
   maxBytes: number;
   retain: string;
+  headerNames: string[];
 }): Promise<void> {
   return request<void>('PUT', '/api/stats/capture', input);
 }

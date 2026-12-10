@@ -23,10 +23,10 @@ import { bucketFor } from '../charts/sessionBars';
 import { ListPage } from '../components/ListPage';
 import { formatCount } from '../format';
 import { configLabels, entityLabel } from '../labels';
-import { errorClassLabel, errorClassText, gatewayKeyLabel, retryLabel, statusLabel } from '../requestLabels';
+import { bodyCaptureLabel, errorClassLabel, errorClassText, gatewayKeyLabel, retryLabel, statusLabel } from '../requestLabels';
 import { formatDateTime } from '../time';
 
-export { errorClassLabel, gatewayKeyLabel, retryLabel, statusLabel };
+export { bodyCaptureLabel, errorClassLabel, gatewayKeyLabel, retryLabel, statusLabel };
 
 const RANGES = [
   { label: '15 分钟', value: 15 * 60_000 },
@@ -330,7 +330,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           {t('仅错误')}
         </Checkbox>
         <Checkbox checked={capturedOnly} onChange={(e) => setCapturedOnly(e.target.checked)}>
-          {t('仅捕获')}
+          {t('仅捕获正文')}
         </Checkbox>
         <Button size="small" loading={loading} onClick={() => setTick((t) => t + 1)}>
           {t('刷新')}
@@ -375,6 +375,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         const classLabel = errorClassLabel(r);
         const keyLabel = gatewayKeyLabel(r);
         const retry = retryLabel(r);
+        const captureLabel = bodyCaptureLabel(r);
         const routeLabel = r.route ? r.routeName || r.route : 'unrouted';
         const providerLabel = r.providerName || r.provider;
         const nodeLabel = r.node ? `/${r.nodeName || r.node}` : '';
@@ -386,7 +387,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             tags={
               <Space size={4}>
                 {r.truncated ? <Tag color="volcano">{t('已截断')}</Tag> : null}
-                {r.hasCapture ? <Tag color="blue">{t('已捕获')}</Tag> : null}
+                {captureLabel ? <Tag color="blue">{captureLabel}</Tag> : null}
                 {retry ? <Tag color="geekblue">{retry}</Tag> : null}
                 <Tag color={failed ? 'red' : r.status >= 300 ? 'orange' : 'green'}>{statusLabel(r)}</Tag>
               </Space>

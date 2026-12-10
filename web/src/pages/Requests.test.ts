@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RequestRow } from '../api/types';
+import { getRequests } from '../api/client';
 import { setActiveLang, translateFor } from '../i18n';
-import { errorClassLabel, gatewayKeyLabel, retryLabel, statusLabel } from './Requests';
+import { bodyCaptureLabel, errorClassLabel, gatewayKeyLabel, retryLabel, statusLabel } from './Requests';
 
 setActiveLang('zh-CN');
 
@@ -31,6 +32,9 @@ const base: RequestRow = {
 };
 
 describe('request error labels', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('renders a gateway timeout instead of status 0', () => {
     expect(statusLabel({ ...base, status: 0, errorClass: 'gateway_timeout' })).toBe('502 网关超时');
     expect(statusLabel({ ...base, status: 0, errorClass: 'network' })).toBe('502 上游失败');
@@ -49,6 +53,24 @@ describe('request error labels', () => {
   it('labels the gateway key only when present', () => {
     expect(gatewayKeyLabel(base)).toBe('');
     expect(gatewayKeyLabel({ ...base, gatewayKey: 'claude-code' })).toBe('key:claude-code');
+  });
+
+  it('labels a captured body only when body previews are present', () => {
+    expect(bodyCaptureLabel(base)).toBe('');
+    expect(bodyCaptureLabel({ ...base, hasCapture: true })).toBe('');
+    expect(bodyCaptureLabel({ ...base, hasBodyCapture: true })).toBe('已捕获正文');
+    expect(bodyCaptureLabel({ ...base, hasCapture: true, hasBodyCapture: false })).toBe('');
+    expect(translateFor('en-US', '已捕获正文')).toBe('Body captured');
+  });
+
+  it('keeps sending captured=1 for the body-capture filter', async () => {
+    vi.stubGlobal('document', { cookie: '' });
+    const fetchMock = vi.fn(async () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await getRequests({ from: new Date(0), to: new Date(), capturedOnly: true, limit: 10 });
+    const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
+    expect(url).toContain('captured=1');
+    expect(translateFor('en-US', '仅捕获正文')).toBe('Captured bodies only');
   });
 
   it('labels retried sessions only when retries happened', () => {

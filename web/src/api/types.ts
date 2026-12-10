@@ -238,7 +238,7 @@ export interface ConfigResponse {
   providers: Provider[];
   nodes: Node[];
   routes: Route[];
-  stats?: { path?: string; retainRequests?: string; retainRollups?: string; capture?: { mode?: string; sampleRate?: number; maxBytes?: number; retain?: string } };
+  stats?: { path?: string; retainRequests?: string; retainRollups?: string; capture?: { mode?: string; sampleRate?: number; maxBytes?: number; retain?: string; headerNames?: string[] } };
 }
 
 export interface NodeMetrics {
@@ -345,7 +345,11 @@ export interface RequestCapture {
   requestSha256?: string;
   responseSha256?: string;
   requestHeaders?: Record<string, string>;
+  /** Request headers as forwarded upstream, after gateway rewrites. */
+  requestHeadersForwarded?: Record<string, string>;
   responseHeaders?: Record<string, string>;
+  /** Response headers as received from upstream, before gateway rewrites. */
+  responseHeadersOriginal?: Record<string, string>;
   truncatedFields?: string[];
   sseEvents?: number;
   reason?: string;
@@ -459,6 +463,8 @@ export interface RequestRow {
   bytesIn: number;
   bytesOut: number;
   hasCapture?: boolean;
+  /** Body previews were stored; a header-only capture leaves this false. */
+  hasBodyCapture?: boolean;
   capture?: RequestCapture;
   /** Discarded attempts of this request, present on the detail only. */
   attempts?: AttemptRow[];
