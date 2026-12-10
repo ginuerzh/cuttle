@@ -1,10 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestRow } from '../api/types';
 import { setActiveLang } from '../i18n';
 import { HeaderDirection, RequestDetail } from './RequestDetail';
 
 setActiveLang('zh-CN');
+
+afterEach(() => setActiveLang('zh-CN'));
 
 const base: RequestRow = {
   requestId: 'r',
@@ -263,11 +265,16 @@ describe('RequestDetail header pairs', () => {
         }}
       />,
     );
-    setActiveLang('zh-CN');
     // Exactly one badge, in the preview heading. `base` carries no `truncated`,
     // so the 流式终止 suffix cannot be the source and this covers the Preview path.
     expect(html.split('aria-label="Truncated"').length - 1).toBe(1);
     expect(html).not.toContain('已截断');
+  });
+
+  it('renders the stream truncation hint as a glyph in the stream termination row', () => {
+    const html = renderToStaticMarkup(<RequestDetail request={{ ...base, stream: true, truncated: true }} />);
+    expect(html.split('aria-label="已截断"').length - 1).toBe(1);
+    expect(html.split('已截断').length - 1).toBe(1);
   });
 
   it('omits the truncation badge when truncatedFields names another field', () => {
@@ -310,10 +317,11 @@ const dir = (before: Record<string, string>, after: Record<string, string>) =>
   );
 
 describe('HeaderDirection', () => {
-  it('draws a repeated header once, with no second line', () => {
+  it('draws a repeated header once, with no second line or empty table header', () => {
     const html = dir({ 'x-same': 'same-value' }, { 'x-same': 'same-value' });
     expect(html.split('same-value').length - 1).toBe(1);
     expect(html).not.toContain('color:var(--gw-warning)');
+    expect(html).not.toContain('<thead');
   });
 
   it('stacks both values when they differ, the second one painted', () => {
