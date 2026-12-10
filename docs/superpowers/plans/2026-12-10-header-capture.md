@@ -218,12 +218,12 @@ the operator owns the database.
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, see git log for this task's commit.
+- Files actually changed: `internal/stats/headers.go` (rewritten: `maxHeaderSnapshotBytes = 16 << 10`, `headerBudget{left, truncated}` with `newHeaderBudget` and `capture(h, names)`, `captureHeaders(h, names)` over one fresh budget; `headerExact`/`headerPrefixes`/`allowedHeader` deleted; sorted-name copy charging `len(name)+len(value)+4`, stopping at the first pair that would exceed the budget), `internal/stats/recorder.go` (three call sites pass `nil` names: attempt response headers and capture request/response headers), `internal/stats/headers_test.go` (replaced `TestCaptureHeadersAllowlist` and `TestCaptureHeadersEmpty` with table-driven `TestCaptureHeaders`, `TestCaptureHeadersBudgetClipsOversizeDeterministically`, `TestCaptureHeadersEmptyValueSlice`), `internal/stats/recorder_test.go` (`TestRecorderCaptureErrorMode`: authorization/set-cookie assertions inverted deliberately), and this plan record.
+- Tests/commands and results: RED `GOWORK=off go test ./internal/stats -run TestCaptureHeaders -count=1` → build failed (`too many arguments in call to captureHeaders`, `undefined: maxHeaderSnapshotBytes`/`newHeaderBudget`). GREEN same → PASS (all subtests plus budget and empty-value tests). GREEN `GOWORK=off go test ./internal/stats -run 'TestCaptureHeaders|TestRecorderCaptureErrorMode' -count=1 -v` → PASS; `GOWORK=off go vet ./internal/stats/` → ok. Full gate `GOWORK=off go test ./internal/stats -count=1 && GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` → all packages PASS.
+- Review findings and fixes: none yet (controller review pending). Self-review: raw header keys are visited in sorted order before lower-casing so duplicate lower-cased names also resolve deterministically; a names list that normalizes to empty (blank entries only, which config validation already rejects) behaves like nil/empty, i.e. every header.
+- Deferred items/limitations: nothing reads `capture.HeaderNames()` yet — the two recorder call sites pass `nil` exactly as briefed; wiring the policy (and sharing one budget across the four capture maps, recording `headerSnapshot` in `TruncatedFields`) is Task 5.
 
 ---
 

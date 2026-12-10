@@ -386,11 +386,15 @@ func TestRecorderCaptureErrorMode(t *testing.T) {
 		if c.RequestHeaders["user-agent"] != "cli" || c.ResponseHeaders["retry-after"] != "30" {
 			t.Fatalf("capture headers = %+v / %+v", c.RequestHeaders, c.ResponseHeaders)
 		}
-		if _, ok := c.RequestHeaders["authorization"]; ok {
-			t.Fatalf("captured authorization header: %+v", c.RequestHeaders)
+		// Inverted deliberately: nothing is filtered by default any more, so
+		// credential headers are stored like every other header. The header
+		// under investigation during an auth failure is usually the
+		// credential itself, and the operator owns the database.
+		if c.RequestHeaders["authorization"] != "Bearer secret" {
+			t.Fatalf("request authorization header = %+v, want carried through", c.RequestHeaders)
 		}
-		if _, ok := c.ResponseHeaders["set-cookie"]; ok {
-			t.Fatalf("captured set-cookie header: %+v", c.ResponseHeaders)
+		if c.ResponseHeaders["set-cookie"] != "session=secret" {
+			t.Fatalf("response set-cookie header = %+v, want carried through", c.ResponseHeaders)
 		}
 	}
 }

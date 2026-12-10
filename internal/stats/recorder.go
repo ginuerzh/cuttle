@@ -84,7 +84,7 @@ func decodeAttempts(req Request, b []byte) []Attempt {
 			DurationMS:      a.DurationMS,
 			BytesIn:         a.BytesIn,
 			BytesOut:        a.BytesOut,
-			ResponseHeaders: captureHeaders(http.Header(a.ResponseHeader)),
+			ResponseHeaders: captureHeaders(http.Header(a.ResponseHeader), nil),
 			BodyPreview:     string(a.ResponseBody),
 		})
 	}
@@ -201,8 +201,8 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		if c, ok := r.capture.Finish(req.SID); ok {
 			cap = c
 			if ro.HTTP != nil {
-				cap.RequestHeaders = captureHeaders(clientRequestHeaders(&ro))
-				cap.ResponseHeaders = captureHeaders(ro.HTTP.Response.Header)
+				cap.RequestHeaders = captureHeaders(clientRequestHeaders(&ro), nil)
+				cap.ResponseHeaders = captureHeaders(ro.HTTP.Response.Header, nil)
 			}
 		}
 	}
