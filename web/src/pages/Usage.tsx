@@ -23,6 +23,7 @@ import { useIsMobile } from '../components/useIsMobile';
 import { BalanceChart } from '../components/BalanceChart';
 import type { ChartLine } from '../components/BalanceChart';
 import { ListPage } from '../components/ListPage';
+import { StatusHint } from '../components/statusIcons';
 import { currencySymbol, formatCount } from '../format';
 import { translate as t } from '../i18n';
 import { formatDateTime } from '../time';
@@ -81,8 +82,8 @@ export function AccountRow({ account, first }: { account: AccountUsage; first: b
       <Space wrap>
         {account.name ? <Tag color="blue">{account.name}</Tag> : null}
         <Typography.Text code>{account.keyPreview || '—'}</Typography.Text>
-        {account.enabled === false ? <Tag>{t('已禁用')}</Tag> : null}
-        {account.stale ? <Tag color="orange">{t('旧数据')}</Tag> : null}
+        {account.enabled === false ? <StatusHint name="disabled" /> : null}
+        {account.stale ? <StatusHint name="stale" /> : null}
         {account.checkedAt ? (
           <Typography.Text type="secondary">{formatDateTime(account.checkedAt)}</Typography.Text>
         ) : null}
@@ -143,8 +144,8 @@ export function ProviderCard({
         <Space wrap>
           <span>{provider.name || provider.id}</span>
           <Tag>{provider.type}</Tag>
-          {!provider.enabled ? <Tag>{t('已禁用')}</Tag> : null}
-          {provider.cached ? <Tag color="blue">{t('缓存')}</Tag> : null}
+          {!provider.enabled ? <StatusHint name="disabled" /> : null}
+          {provider.cached ? <StatusHint name="cached" /> : null}
         </Space>
       }
       extra={

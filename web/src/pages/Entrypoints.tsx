@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Drawer, Empty, Popconfirm, Space, Tag, Typography, message } from 'antd';
+import { Button, Card, Drawer, Empty, Popconfirm, Space, Typography, message } from 'antd';
 import { getEntrypointHealth, getSubagentHealth, putEntrypoints } from '../api/client';
 import { translate as t } from '../i18n';
 import type { ConfigResponse, Entrypoint, EntrypointHealth, SubagentHealthRow } from '../api/types';
@@ -7,6 +7,7 @@ import { entityLabel, labelMap, type LabelMap } from '../labels';
 import { AddEntrypointModal, EntrypointForm } from './Edit';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { StatusHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 
 /**
@@ -171,10 +172,8 @@ export function EntrypointsPage({
                 <Typography.Text type="secondary">
                   {row.marked} / {row.requests}
                 </Typography.Text>
-                {row.status === 'regressed' ? (
-                  <Tag color="orange">{t('未见到标记')}</Tag>
-                ) : null}
-                {row.status === 'absent' ? <Tag>{t('无流量')}</Tag> : null}
+                {row.status === 'regressed' ? <StatusHint name="noMarker" /> : null}
+                {row.status === 'absent' ? <StatusHint name="noTraffic" /> : null}
               </div>
             ))}
           </Space>

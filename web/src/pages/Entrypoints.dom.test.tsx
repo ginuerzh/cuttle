@@ -138,8 +138,10 @@ describe('EntrypointsPage marker health', () => {
 
     expect(container.textContent).toContain('标记健康');
     expect(container.textContent).toContain('claude-code');
-    expect(container.textContent).toContain('未见到标记');
-    expect(container.textContent).toContain('无流量');
+    expect(container.querySelector('[aria-label="未见到标记"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="无流量"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('未见到标记');
+    expect(container.textContent).not.toContain('无流量');
   });
 });
 
@@ -165,8 +167,10 @@ describe('EntrypointsPage marker health in English', () => {
 
       const text = container.textContent ?? '';
       expect(text).toContain('Marker health');
-      expect(text).toContain('No marker seen');
-      expect(text).toContain('No traffic');
+      expect(container.querySelector('[aria-label="No marker seen"]')).not.toBeNull();
+      expect(container.querySelector('[aria-label="No traffic"]')).not.toBeNull();
+      expect(text).not.toContain('No marker seen');
+      expect(text).not.toContain('No traffic');
       expect(text).toContain('A marker is expected only for agent clients');
       expect(text).not.toMatch(/[\u4e00-\u9fff]/);
     } finally {

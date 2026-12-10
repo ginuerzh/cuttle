@@ -8,7 +8,7 @@ import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
 import { useIsMobile } from './useIsMobile';
-import { TruncatedHint } from './statusIcons';
+import { StatusHint, TruncatedHint } from './statusIcons';
 
 function Preview({ label, text, truncated }: { label: string; text?: string; truncated?: boolean }) {
   if (!text) return null;
@@ -214,10 +214,12 @@ export function RequestDetail({ request }: { request: RequestRow }) {
         <Descriptions.Item label="provider model">{request.model}</Descriptions.Item>
         {request.subagent ? (
           <Descriptions.Item label={t('标记来源')}>
-            <Tag color="blue">{t('子代理')}</Tag>
-            {request.subagentSource ? (
-              <Typography.Text type="secondary">{request.subagentSource}</Typography.Text>
-            ) : null}
+            <Space size={6}>
+              <StatusHint name="subagent" />
+              {request.subagentSource ? (
+                <Typography.Text type="secondary">{request.subagentSource}</Typography.Text>
+              ) : null}
+            </Space>
           </Descriptions.Item>
         ) : null}
         <Descriptions.Item label="effort">

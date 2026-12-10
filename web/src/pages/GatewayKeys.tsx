@@ -32,6 +32,7 @@ import type {
 } from '../api/types';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { StatusHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 import { formatCount } from '../format';
 import { translate as t } from '../i18n';
@@ -97,9 +98,9 @@ export function GatewayKeyCard({
       title={
         <>
           {item.name}
-          {historical ? <Tag style={{ marginInlineStart: 8 }}>{t('已删除')}</Tag> : null}
+          {historical ? <StatusHint name="deleted" style={{ marginInlineStart: 8 }} /> : null}
           {!historical && !item.enabled ? (
-            <Tag style={{ marginInlineStart: 8 }}>{t('已禁用')}</Tag>
+            <StatusHint name="disabled" style={{ marginInlineStart: 8 }} />
           ) : null}
         </>
       }

@@ -17,6 +17,7 @@ import {
 } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, HolderOutlined, MinusCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { Connection } from '@xyflow/react';
+import { StatusHint } from '../components/statusIcons';
 import {
   createNode,
   createProvider,
@@ -1736,7 +1737,7 @@ export function Edit({ config, onReload, nodeHealth }: Props) {
         <div style={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, pointerEvents: 'none' }}>
           <Space wrap style={{ pointerEvents: 'auto' }}>
             <AddButtons onAdd={(kind) => void openAdd(kind)} />
-            {busy ? <Tag color="processing">{tr('应用中…')}</Tag> : null}
+            {busy ? <StatusHint name="applying" /> : null}
           </Space>
           {error ? (
             <Alert style={{ marginTop: 8, maxWidth: 520, pointerEvents: 'auto' }} type="error" message={error} showIcon closable onClose={() => setError('')} />
