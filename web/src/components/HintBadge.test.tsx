@@ -15,10 +15,15 @@ describe('HintBadge', () => {
     expect(html).toContain('>x<');
   });
 
-  it('keeps the badge keyboard-focusable and hides the inner icon from assistive tech', () => {
+  it('does not add a tab stop by default', () => {
     const html = renderToStaticMarkup(<HintBadge label="已截断" icon={<span>i</span>} />);
-    expect(html).toContain('tabindex="0"');
+    expect(html).not.toContain('tabindex');
     expect(html).toContain('<span aria-hidden="true"');
+  });
+
+  it('becomes focusable only when the caller asks', () => {
+    const html = renderToStaticMarkup(<HintBadge label="已截断" icon={<span>i</span>} focusable />);
+    expect(html).toContain('tabindex="0"');
   });
 
   it('paints the default tone with the warning variable', () => {

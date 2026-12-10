@@ -17,18 +17,20 @@ export function HintBadge({
   icon,
   tone = 'warning',
   style,
+  focusable = false,
 }: {
   label: string;
   icon: ReactNode;
   tone?: HintTone;
   style?: CSSProperties;
+  focusable?: boolean;
 }) {
   return (
     <Tooltip title={label}>
       <span
         role="img"
         aria-label={label}
-        tabIndex={0}
+        tabIndex={focusable ? 0 : undefined}
         style={{ display: 'inline-flex', alignItems: 'center', color: TONE_COLOR[tone], ...style }}
       >
         <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}>
