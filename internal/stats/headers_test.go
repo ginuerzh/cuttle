@@ -1,55 +1,163 @@
 package stats
 
 import (
+	"fmt"
 	"net/http"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
 )
 
-func TestCaptureHeadersAllowlist(t *testing.T) {
-	h := http.Header{
-		"Content-Type":                           {"application/json"},
-		"User-Agent":                             {"claude-code/1.0"},
-		"Retry-After":                            {"30"},
-		"X-Request-Id":                           {"req-1"},
-		"X-Cuttle-Request-ID":                    {"sid-1"},
-		"X-Opencode-Session":                     {"ses-1"},
-		"Cf-Ray":                                 {"abc"},
-		"Anthropic-Ratelimit-Requests-Remaining": {"10"},
-		"X-Ratelimit-Limit":                      {"100"},
-		"Authorization":                          {"Bearer secret"},
-		"Cookie":                                 {"session=secret"},
-		"Set-Cookie":                             {"session=secret"},
-		"X-Api-Key":                              {"secret"},
-		"X-Goog-Api-Key":                         {"secret"},
-		"Api-Key":                                {"secret"},
-		"X-Other":                                {"ignored"},
-		"X-Claude-Code-Agent-Id":                 {"agent-7"},
-		"X-Parent-Session-Id":                    {"ses-parent"},
-		"X-Openai-Subagent":                      {"review"},
+func chargedHeaderBytes(m map[string]string) int {
+	total := 0
+	for name, value := range m {
+		total += len(name) + len(value) + 4
 	}
-	got := captureHeaders(h)
-	for _, want := range []string{
-		"content-type", "user-agent", "retry-after", "x-request-id",
-		"x-cuttle-request-id", "x-opencode-session", "cf-ray",
-		"anthropic-ratelimit-requests-remaining", "x-ratelimit-limit",
-		"x-claude-code-agent-id", "x-parent-session-id", "x-openai-subagent",
-	} {
-		if _, ok := got[want]; !ok {
-			t.Fatalf("missing %q in %+v", want, got)
+	return total
+}
+
+func TestCaptureHeaders(t *testing.T) {
+	tests := []struct {
+		name  string
+		h     http.Header
+		names []string
+		want  map[string]string
+	}{
+		{
+			name: "nil header map",
+			h:    nil,
+			want: nil,
+		},
+		{
+			name: "empty header map",
+			h:    http.Header{},
+			want: nil,
+		},
+		{
+			name:  "nil names copies every header lower-cased and joined",
+			names: nil,
+			h: http.Header{
+				"Authorization": {"Bearer secret"},
+				"User-Agent":    {"cli/1.0", "extra"},
+				"Set-Cookie":    {"session=secret"},
+			},
+			want: map[string]string{
+				"authorization": "Bearer secret",
+				"user-agent":    "cli/1.0, extra",
+				"set-cookie":    "session=secret",
+			},
+		},
+		{
+			name:  "empty names copies every header",
+			names: []string{},
+			h: http.Header{
+				"X-Custom": {"v"},
+			},
+			want: map[string]string{"x-custom": "v"},
+		},
+		{
+			name:  "non-empty names keeps only listed headers",
+			names: []string{"accept"},
+			h: http.Header{
+				"Accept":        {"application/json"},
+				"Authorization": {"Bearer secret"},
+				"User-Agent":    {"cli"},
+			},
+			want: map[string]string{"accept": "application/json"},
+		},
+		{
+			name:  "set-cookie multi-value joined in order",
+			names: nil,
+			h: http.Header{
+				"Set-Cookie": {"a=1, x", "b=2"},
+			},
+			want: map[string]string{"set-cookie": "a=1, x, b=2"},
+		},
+		{
+			name:  "listed name absent from map is simply absent",
+			names: []string{"accept", "x-missing"},
+			h: http.Header{
+				"Accept": {"application/json"},
+			},
+			want: map[string]string{"accept": "application/json"},
+		},
+		{
+			name:  "listed names match case-insensitively",
+			names: []string{"Accept"},
+			h: http.Header{
+				"Accept": {"application/json"},
+			},
+			want: map[string]string{"accept": "application/json"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := captureHeaders(tc.h, tc.names)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("captureHeaders() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCaptureHeadersBudgetClipsOversizeDeterministically(t *testing.T) {
+	h := http.Header{}
+	for i := range 32 {
+		// Distinct names with ~1 KiB values so the total charged size
+		// comfortably exceeds the budget.
+		name := fmt.Sprintf("X-Big-Header-%02d", i)
+		h[name] = []string{strings.Repeat("v", 1024)}
+	}
+	// Sanity: input charged size must exceed the budget.
+	full := make(map[string]string, len(h))
+	for k, vs := range h {
+		full[strings.ToLower(k)] = strings.Join(vs, ", ")
+	}
+	if chargedHeaderBytes(full) <= maxHeaderSnapshotBytes {
+		t.Fatalf("test input charged size %d does not exceed budget %d", chargedHeaderBytes(full), maxHeaderSnapshotBytes)
+	}
+
+	b := newHeaderBudget()
+	got := b.capture(h, nil)
+	if got == nil {
+		t.Fatal("capture returned nil for oversize input")
+	}
+	if !b.truncated {
+		t.Fatalf("truncated = false, want true after clipping (left=%d, got=%d headers)", b.left, len(got))
+	}
+	if sum := chargedHeaderBytes(got); sum > maxHeaderSnapshotBytes {
+		t.Fatalf("charged sum %d exceeds budget %d", sum, maxHeaderSnapshotBytes)
+	}
+	if b.left != maxHeaderSnapshotBytes-chargedHeaderBytes(got) {
+		t.Fatalf("budget left = %d, want %d (budget minus charged %d)", b.left, maxHeaderSnapshotBytes-chargedHeaderBytes(got), chargedHeaderBytes(got))
+	}
+	// Whole pairs only: every kept value is intact.
+	for name, value := range got {
+		if value != strings.Repeat("v", 1024) {
+			t.Fatalf("header %q value length = %d, want intact 1024", name, len(value))
 		}
 	}
-	for _, banned := range []string{
-		"authorization", "cookie", "set-cookie", "x-api-key",
-		"x-goog-api-key", "api-key", "x-other",
-	} {
-		if _, ok := got[banned]; ok {
-			t.Fatalf("captured forbidden header %q", banned)
+	// Deterministic: a second run over the same input yields the same key set.
+	got2 := captureHeaders(h, nil)
+	if !reflect.DeepEqual(got, got2) {
+		t.Fatalf("second run differs:\nfirst:  %+v\nsecond: %+v", got, got2)
+	}
+	// Sorted order: kept keys are a prefix of the sorted name list.
+	sorted := make([]string, 0, len(full))
+	for name := range full {
+		sorted = append(sorted, name)
+	}
+	sort.Strings(sorted)
+	for _, name := range sorted[:len(got)] {
+		if _, ok := got[name]; !ok {
+			t.Fatalf("kept headers are not the sorted prefix: missing %q (kept %+v)", name, got)
 		}
 	}
 }
 
-func TestCaptureHeadersEmpty(t *testing.T) {
-	if got := captureHeaders(http.Header{"Authorization": {"secret"}}); got != nil {
-		t.Fatalf("captureHeaders() = %+v, want nil", got)
+func TestCaptureHeadersEmptyValueSlice(t *testing.T) {
+	if got := captureHeaders(http.Header{"X-Empty": {}}, nil); got != nil {
+		t.Fatalf("captureHeaders() = %+v, want nil for header with no values", got)
 	}
 }
