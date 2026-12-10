@@ -66,6 +66,13 @@ func (s *Server) handlePutStatsCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.mutate(func(c *config.Config) error {
+		// headerNames is tri-state: an absent field (nil pointer from an
+		// older console) keeps the stored list instead of silently
+		// widening to every header, while an explicit [] stays a real
+		// value meaning every header.
+		if in.HeaderNames == nil {
+			in.HeaderNames = c.Stats.Capture.HeaderNames
+		}
 		c.Stats.Capture = in
 		return nil
 	})

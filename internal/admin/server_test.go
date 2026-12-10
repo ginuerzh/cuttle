@@ -1153,7 +1153,7 @@ func TestPutStatsCapture(t *testing.T) {
 		t.Fatalf("put entrypoints status = %d", resp.StatusCode)
 	}
 
-	body := `{"mode":"errors","sampleRate":0.5,"maxBytes":65536,"retain":"12h"}`
+	body := `{"mode":"errors","sampleRate":0.5,"maxBytes":65536,"retain":"12h","headerNames":["x-a"]}`
 	if resp := doJSON(t, client, http.MethodPut, ts.URL+"/api/stats/capture", body, csrf); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("put capture status = %d", resp.StatusCode)
 	}
@@ -1161,6 +1161,9 @@ func TestPutStatsCapture(t *testing.T) {
 	if c.Mode != "errors" || c.SampleRate == nil || *c.SampleRate != 0.5 ||
 		c.MaxBytes != 65536 || c.Retain != config.Duration(12*time.Hour) {
 		t.Fatalf("capture = %+v", c)
+	}
+	if c.HeaderNames == nil || len(*c.HeaderNames) != 1 || (*c.HeaderNames)[0] != "x-a" {
+		t.Fatalf("capture headerNames = %v, want [x-a]", c.HeaderNames)
 	}
 
 	if len(rel.cfg.Providers) != 1 || len(rel.cfg.Nodes) != 1 ||
@@ -1180,6 +1183,37 @@ func TestPutStatsCapture(t *testing.T) {
 	}
 	if view.Stats.Capture.Mode != "errors" || view.Stats.Capture.MaxBytes != 65536 {
 		t.Fatalf("view capture = %+v", view.Stats.Capture)
+	}
+
+	// headerNames is tri-state: an absent field keeps the stored list, an
+	// explicit [] means every header, and a list replaces it exactly.
+	triState := []struct {
+		body string
+		want []string
+	}{
+		{`{"mode":"header","sampleRate":0.01,"maxBytes":65536,"retain":"24h"}`, []string{"x-a"}},
+		{`{"mode":"header","sampleRate":0.01,"maxBytes":65536,"retain":"24h","headerNames":[]}`, nil},
+		{`{"mode":"header","sampleRate":0.01,"maxBytes":65536,"retain":"24h","headerNames":["x-b"]}`, []string{"x-b"}},
+	}
+	for _, step := range triState {
+		if resp := doJSON(t, client, http.MethodPut, ts.URL+"/api/stats/capture", step.body, csrf); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("tri-state put %s status = %d", step.body, resp.StatusCode)
+		}
+		got := rel.cfg.Stats.Capture.HeaderNames
+		if len(step.want) == 0 {
+			if got != nil && len(*got) != 0 {
+				t.Fatalf("headerNames after %s = %v, want nil or empty", step.body, *got)
+			}
+			continue
+		}
+		if got == nil || len(*got) != len(step.want) {
+			t.Fatalf("headerNames after %s = %v, want %v", step.body, got, step.want)
+		}
+		for i := range step.want {
+			if (*got)[i] != step.want[i] {
+				t.Fatalf("headerNames after %s = %v, want %v", step.body, *got, step.want)
+			}
+		}
 	}
 
 	for _, bad := range []string{
