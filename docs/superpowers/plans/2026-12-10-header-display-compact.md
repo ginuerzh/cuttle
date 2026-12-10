@@ -57,6 +57,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setActiveLang } from '../i18n';
 import { HintBadge, TruncatedHint } from './HintBadge';
 
+// The module-level default language follows the browser, which is English under
+// vitest. Pin it, or the first test sees `aria-label="Truncated"`.
+setActiveLang('zh-CN');
+
 afterEach(() => setActiveLang('zh-CN'));
 
 describe('HintBadge', () => {
@@ -156,13 +160,26 @@ Replace the `:219-223` item. The suffix is currently concatenated into a string,
 Add to `web/src/components/RequestDetail.test.tsx`, inside `describe('RequestDetail header pairs')`:
 
 ```tsx
-it('renders truncation as a glyph with no text tag', () => {
+it('renders a truncated preview as a glyph, not a text tag', () => {
   setActiveLang('en-US');
   const html = renderToStaticMarkup(
-    <RequestDetail request={{ ...base, truncated: true }} />,
+    <RequestDetail
+      request={{
+        ...base,
+        capture: {
+          reason: 'mode:headers',
+          createdAt: '2026-11-06T00:00:00Z',
+          sseEvents: 0,
+          requestOriginal: '{"x":1}',
+          truncatedFields: ['requestOriginal'],
+        },
+      }}
+    />,
   );
   setActiveLang('zh-CN');
-  expect(html).toContain('aria-label="Truncated"');
+  // Exactly one badge, in the preview heading. `base` carries no `truncated`,
+  // so the 流式终止 suffix cannot be the source and this covers the Preview path.
+  expect(html.split('aria-label="Truncated"').length - 1).toBe(1);
   expect(html).not.toContain('已截断');
 });
 
@@ -283,7 +300,25 @@ Expected: FAIL — `HeaderDirection` is not exported, so the import fails to res
 
 - [ ] **Step 3: Export the component and drop the comparison columns**
 
-In `web/src/components/RequestDetail.tsx`, change `function HeaderDirection(` to `export function HeaderDirection(` and replace the paired branch. The flat single-map branch and the heading stay as they are; `TruncatedHint` replaces the `已截断` tag in the heading.
+In `web/src/components/RequestDetail.tsx`, change `function HeaderDirection(` to `export function HeaderDirection(` and replace the paired branch. `TruncatedHint` replaces the `已截断` tag in the heading.
+
+The flat fallback must key off the prop being **absent**, not the map being **empty**. Today it reads `const hasBefore = !!before && Object.keys(before).length > 0`, which sends any capture with an empty map into the flat branch and loses the `—` that marks a stripped or injected header. Change both lines to:
+
+```tsx
+const hasBefore = before !== undefined;
+const hasAfter = after !== undefined;
+```
+
+The flat branch then triggers only for older captures that carry one map and omit the other, which is what it exists for. A live capture with an empty map now renders the paired form and shows the dash.
+
+Because the presence test no longer implies content, guard the empty union explicitly so no caller gets an empty bordered table:
+
+```tsx
+const keys = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
+if (keys.length === 0) return null;
+```
+
+Reuse `keys` for the paired rows instead of recomputing the union.
 
 Replace the row model and `Table` with:
 
