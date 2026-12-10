@@ -436,8 +436,10 @@ func (g *Gateway) apply(cfg *gwconfig.Config) error {
 	if g.capture != nil {
 		g.capture.SetPolicy(capturePolicy(cfg.Stats.Capture))
 	}
-	if warning := captureRetainWarning(time.Duration(cfg.Stats.Capture.Retain), time.Duration(cfg.Stats.RetainRequests)); warning != "" {
-		g.log.Warnf("%s", warning)
+	if g.capture != nil && g.capture.HeadersEnabled() {
+		if warning := captureRetainWarning(time.Duration(cfg.Stats.Capture.Retain), time.Duration(cfg.Stats.RetainRequests)); warning != "" {
+			g.log.Warnf("%s", warning)
+		}
 	}
 	if g.store != nil {
 		g.store.SetCaptureRetain(time.Duration(cfg.Stats.Capture.Retain))

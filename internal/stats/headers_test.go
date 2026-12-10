@@ -231,3 +231,35 @@ func TestCaptureHeadersEmptyValueSlice(t *testing.T) {
 		t.Fatalf("captureHeaders() = %+v, want nil for header with no values", got)
 	}
 }
+
+func TestCaptureHeadersOversizePairDoesNotStarveSmallerHeaders(t *testing.T) {
+	h := http.Header{
+		"Authorization": {strings.Repeat("a", maxHeaderSnapshotBytes)},
+		"Content-Type":  {"application/json"},
+		"User-Agent":    {"cli/1.0"},
+	}
+	b := newHeaderBudget()
+	got := b.capture(h, nil)
+	want := map[string]string{
+		"content-type": "application/json",
+		"user-agent":   "cli/1.0",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("capture() = %+v, want %+v", got, want)
+	}
+	if !b.truncated {
+		t.Fatal("truncated = false, want true when oversize header is skipped")
+	}
+}
+
+func TestCaptureHeadersJoinsDuplicateNonCanonicalKeys(t *testing.T) {
+	h := http.Header{
+		"X-Foo": {"a"},
+		"x-foo": {"b"},
+	}
+	got := captureHeaders(h, nil)
+	want := map[string]string{"x-foo": "a, b"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("captureHeaders() = %+v, want %+v", got, want)
+	}
+}

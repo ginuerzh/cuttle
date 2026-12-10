@@ -51,12 +51,14 @@ function HeaderDirection({
   afterLabel,
   before,
   after,
+  truncated,
 }: {
   title: string;
   beforeLabel: string;
   afterLabel: string;
   before?: Record<string, string>;
   after?: Record<string, string>;
+  truncated?: boolean;
 }) {
   const hasBefore = !!before && Object.keys(before).length > 0;
   const hasAfter = !!after && Object.keys(after).length > 0;
@@ -64,17 +66,24 @@ function HeaderDirection({
 
   const byKey = (a: [string, string], b: [string, string]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
+  const heading = (
+    <Space size={6} style={{ marginBottom: 4 }}>
+      <Typography.Text strong>{title}</Typography.Text>
+      {truncated ? <Tag color="volcano">{t('已截断')}</Tag> : null}
+    </Space>
+  );
+
   if (!hasBefore || !hasAfter) {
     const single = (hasBefore ? before : after) ?? {};
     return (
       <>
-        <Typography.Text strong>{title}</Typography.Text>
+        {heading}
         <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
           {Object.entries(single)
             .sort(byKey)
             .map(([key, value]) => (
               <Descriptions.Item key={key} label={key}>
-                <Typography.Text code>{value}</Typography.Text>
+                <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
               </Descriptions.Item>
             ))}
         </Descriptions>
@@ -86,14 +95,15 @@ function HeaderDirection({
     .sort()
     .map((name) => ({ name, before: before?.[name], after: after?.[name] }));
   const cell = (value?: string) =>
-    value === undefined ? '—' : <Typography.Text code>{value}</Typography.Text>;
+    value === undefined ? '—' : <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>;
   return (
     <>
-      <Typography.Text strong>{title}</Typography.Text>
+      {heading}
       <Table
         size="small"
         bordered
         pagination={false}
+        scroll={{ x: true }}
         rowKey="name"
         style={{ marginBottom: 12 }}
         dataSource={rows}
@@ -102,7 +112,7 @@ function HeaderDirection({
             title: '',
             dataIndex: 'name',
             key: 'name',
-            render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+            render: (value: string) => <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>,
           },
           { title: beforeLabel, dataIndex: 'before', key: 'before', render: cell },
           { title: afterLabel, dataIndex: 'after', key: 'after', render: cell },
@@ -258,6 +268,7 @@ export function RequestDetail({ request }: { request: RequestRow }) {
             afterLabel={t('转发到上游')}
             before={cap.requestHeaders}
             after={cap.requestHeadersForwarded}
+            truncated={isTruncated(cap, 'headerSnapshot')}
           />
           <HeaderDirection
             title={t('响应头')}
@@ -265,6 +276,7 @@ export function RequestDetail({ request }: { request: RequestRow }) {
             afterLabel={t('返回客户端')}
             before={cap.responseHeadersOriginal}
             after={cap.responseHeaders}
+            truncated={isTruncated(cap, 'headerSnapshot')}
           />
           {hasPreview ? (
             <>

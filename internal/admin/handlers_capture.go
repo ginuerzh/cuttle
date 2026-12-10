@@ -70,8 +70,9 @@ func (s *Server) handlePutStatsCapture(w http.ResponseWriter, r *http.Request) {
 		// older console) keeps the stored list instead of silently
 		// widening to every header, while an explicit [] stays a real
 		// value meaning every header.
-		if in.HeaderNames == nil {
-			in.HeaderNames = c.Stats.Capture.HeaderNames
+		if in.HeaderNames == nil && c.Stats.Capture.HeaderNames != nil {
+			v := append([]string(nil), (*c.Stats.Capture.HeaderNames)...)
+			in.HeaderNames = &v
 		}
 		c.Stats.Capture = in
 		return nil

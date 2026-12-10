@@ -135,6 +135,37 @@ func (m *Manager) SetPolicy(p Policy) {
 	m.policy = p
 }
 
+// PolicySnapshot is a consistent point-in-time view of the header capture
+// policy, read under one lock so a concurrent reload cannot mix fields from
+// two generations.
+type PolicySnapshot struct {
+	Mode           string
+	HeadersEnabled bool
+	HeaderNames    []string
+}
+
+func headersEnabledForMode(mode string) bool {
+	switch mode {
+	case "header", "errors", "sample":
+		return true
+	default:
+		return false
+	}
+}
+
+// PolicySnapshot returns the normalised mode, whether headers are enabled, and
+// a copy of the configured header narrowing list under a single lock.
+func (m *Manager) PolicySnapshot() PolicySnapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mode := strings.ToLower(strings.TrimSpace(m.policy.Mode))
+	return PolicySnapshot{
+		Mode:           mode,
+		HeadersEnabled: headersEnabledForMode(mode),
+		HeaderNames:    copyHeaderNames(m.policy.HeaderNames),
+	}
+}
+
 // Mode returns the current capture mode, normalised the same way
 // HeadersEnabled normalises it (trimmed and lower-cased). It lets callers
 // label a synthesised header snapshot with the configured mode, e.g.
@@ -150,12 +181,7 @@ func (m *Manager) Mode() string {
 func (m *Manager) HeadersEnabled() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch strings.ToLower(strings.TrimSpace(m.policy.Mode)) {
-	case "header", "errors", "sample":
-		return true
-	default:
-		return false
-	}
+	return headersEnabledForMode(strings.ToLower(strings.TrimSpace(m.policy.Mode)))
 }
 
 // HeaderNames returns a copy of the configured header narrowing set, or nil

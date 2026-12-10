@@ -208,37 +208,35 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	}
 	req.Truncated = isTruncation(strings.ToLower(req.Error)) ||
 		(req.Stream && req.Error == "" && req.Status == 200 && !req.SawDone && req.FinishReason == "")
-	var headerNames []string
-	headersEnabled := false
-	if r.capture != nil {
-		headersEnabled = r.capture.HeadersEnabled()
-		headerNames = r.capture.HeaderNames()
-	}
-	req.Attempts = decodeAttempts(req, b, headersEnabled, headerNames)
-
-	failed := req.Status >= 400 || req.Error != ""
+	var snap capture.PolicySnapshot
 	var cap *capture.Capture
 	if r.capture != nil {
+		snap = r.capture.PolicySnapshot()
 		if c, ok := r.capture.Finish(req.SID); ok {
 			cap = c
-		} else if r.capture.HeadersEnabled() {
+		} else if snap.HeadersEnabled {
 			// No body-capture session: synthesise a headers-only capture so
 			// every recorded request carries a snapshot from header upward.
-			cap = &capture.Capture{Reason: "mode:" + r.capture.Mode(), CreatedAt: time.Now()}
+			cap = &capture.Capture{Reason: "mode:" + snap.Mode, CreatedAt: time.Now()}
 		}
 	}
+	// Capture attempt headers whenever global headers are enabled or an
+	// on-demand capture rule fired for this request.
+	req.Attempts = decodeAttempts(req, b, snap.HeadersEnabled || cap != nil, snap.HeaderNames)
+
+	failed := req.Status >= 400 || req.Error != ""
 	if cap != nil && cap.OnError && !failed {
 		// Errors mode, success: keep the header snapshot, drop the bodies.
 		cap = &capture.Capture{Reason: cap.Reason, CreatedAt: cap.CreatedAt}
 	}
 	if cap != nil && ro.HTTP != nil {
 		budget := newHeaderBudget()
-		cap.RequestHeaders = budget.capture(clientRequestHeaders(&ro), headerNames)
-		cap.RequestHeadersForwarded = budget.capture(ro.HTTP.Request.Header, headerNames)
+		cap.RequestHeaders = budget.capture(clientRequestHeaders(&ro), snap.HeaderNames)
+		cap.RequestHeadersForwarded = budget.capture(ro.HTTP.Request.Header, snap.HeaderNames)
 		if ro.HTTP.OriginalResponse != nil {
-			cap.ResponseHeadersOriginal = budget.capture(ro.HTTP.OriginalResponse.Header, headerNames)
+			cap.ResponseHeadersOriginal = budget.capture(ro.HTTP.OriginalResponse.Header, snap.HeaderNames)
 		}
-		cap.ResponseHeaders = budget.capture(ro.HTTP.Response.Header, headerNames)
+		cap.ResponseHeaders = budget.capture(ro.HTTP.Response.Header, snap.HeaderNames)
 		if budget.truncated {
 			cap.TruncatedFields = append(cap.TruncatedFields, capture.FieldHeaderSnapshot)
 		}
