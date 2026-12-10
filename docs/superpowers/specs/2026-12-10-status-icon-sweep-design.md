@@ -2,10 +2,11 @@
 
 ## Intent
 
-The console carries 37 text `Tag`s and 68 `Button`s, of which only 17 buttons and
-none of the status tags draw a glyph. A translated label is not a stable box: `已禁用`
-is three characters where `Disabled` is eight, so every status tag and every action
-button shifts the row it sits in when the operator switches language. The previous
+The console carries 34 `Tag`s and 63 `Button`s, of which 23 buttons and none of the
+status tags draw a glyph; 40 buttons still carry a text child. A translated label is
+not a stable box: `已禁用` is three characters where `Disabled` is eight, so every
+status tag and every action button shifts the row it sits in when the operator
+switches language. The previous
 change proved the fix on one label — `已截断` became a `HintBadge` and the header
 panels stopped moving between locales — and left the convention written in
 `AGENTS.md`. This sweeps the rest of the surface with the same rule.
@@ -126,10 +127,13 @@ actions visually distinct.
 ### What converts
 
 Statuses: every entry in the table above, at these sites — `已禁用` in
-`GatewayKeys.tsx`, `Usage.tsx` (account and provider), `已删除` in `GatewayKeys.tsx`,
-`缓存` and `旧数据` in `Usage.tsx`, `无流量` and `未见到标记` in `Entrypoints.tsx`,
-`子代理` in `RequestDetail.tsx`, `编辑模式 · 统计已暂停` in `OverviewToolbar.tsx`,
-`应用中…` in `Edit.tsx`.
+`GatewayKeys.tsx:102`, `Usage.tsx:84` and `Usage.tsx:146`; `已删除` in
+`GatewayKeys.tsx:100`; `缓存` in `Usage.tsx:147`; `旧数据` in `Usage.tsx:85`;
+`无流量` in `Entrypoints.tsx:177`; `未见到标记` in `Entrypoints.tsx:175`; `子代理` in
+`RequestDetail.tsx:217`; `编辑模式 · 统计已暂停` in `OverviewToolbar.tsx:73`;
+`应用中…` in `Edit.tsx:1739`. These are the only `Tag` sites for those strings.
+`Requests.tsx:314` already carries `子代理` as an `aria-label` on an existing icon and
+needs no change — the string appears there twice without being a badge.
 
 Actions, by verb — `删除`, `编辑`, `添加` (including `添加网关密钥`, `添加路由绑定`,
 `添加 key`, `删除绑定`), `刷新`, `复制`, `清除`, `清除筛选`, `清除缩放`, `断开`,
