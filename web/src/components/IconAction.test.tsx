@@ -1,0 +1,21 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { PlusOutlined } from '@ant-design/icons';
+import { IconAction } from './IconAction';
+
+describe('IconAction', () => {
+  it('names the action on aria-label and renders no text', () => {
+    const html = renderToStaticMarkup(<IconAction label="刷新" icon={<PlusOutlined />} />);
+    expect(html).toContain('aria-label="刷新"');
+    expect(html).not.toContain('>刷新<');
+  });
+
+  it('passes disabled, danger, and type through to the button', () => {
+    const off = renderToStaticMarkup(<IconAction label="删除" icon={<PlusOutlined />} disabled />);
+    expect(off).toContain('disabled');
+    const danger = renderToStaticMarkup(<IconAction label="删除" icon={<PlusOutlined />} danger />);
+    expect(danger).toContain('ant-btn-dangerous');
+    const primary = renderToStaticMarkup(<IconAction label="添加" icon={<PlusOutlined />} type="primary" />);
+    expect(primary).toContain('ant-btn-primary');
+  });
+});
