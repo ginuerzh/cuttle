@@ -148,6 +148,119 @@ describe('RequestDetail', () => {
   });
 });
 
+describe('RequestDetail header pairs', () => {
+  it('renders request and response header pairs with a diff marker for changed keys', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:header',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: {
+              'x-changed': 'client-value',
+              'x-only-client': 'only-before',
+              'x-same': 'same-value',
+            },
+            requestHeadersForwarded: {
+              'x-changed': 'forwarded-value',
+              'x-only-forwarded': 'only-after',
+              'x-same': 'same-value',
+            },
+            responseHeadersOriginal: {
+              'x-resp-changed': 'upstream-value',
+              'x-resp-same': 'resp-same',
+            },
+            responseHeaders: {
+              'x-resp-changed': 'delivered-value',
+              'x-resp-same': 'resp-same',
+            },
+          },
+        }}
+      />,
+    );
+
+    // One paired heading per direction, with both side labels.
+    expect(html).toContain('请求头');
+    expect(html).toContain('客户端发送');
+    expect(html).toContain('转发到上游');
+    expect(html).toContain('响应头');
+    expect(html).toContain('上游返回');
+    expect(html).toContain('返回客户端');
+
+    // Both sides of a changed key, and one-sided keys, are shown.
+    expect(html).toContain('client-value');
+    expect(html).toContain('forwarded-value');
+    expect(html).toContain('only-before');
+    expect(html).toContain('only-after');
+    expect(html).toContain('same-value');
+    expect(html).toContain('upstream-value');
+    expect(html).toContain('delivered-value');
+
+    // Markers: x-changed, the two one-sided request keys, and x-resp-changed.
+    // The unchanged keys (x-same, x-resp-same) carry none.
+    expect(html.split('已变更').length - 1).toBe(4);
+
+    // A key present on one side only shows a dash in the opposite cell.
+    expect(html.slice(html.indexOf('x-only-client'), html.indexOf('x-only-forwarded'))).toContain('—');
+    expect(html.slice(html.indexOf('x-only-forwarded'), html.indexOf('x-same'))).toContain('—');
+
+    // Sorted union order within the request pair.
+    expect(html.indexOf('x-changed')).toBeLessThan(html.indexOf('x-only-client'));
+    expect(html.indexOf('x-only-client')).toBeLessThan(html.indexOf('x-only-forwarded'));
+    expect(html.indexOf('x-only-forwarded')).toBeLessThan(html.indexOf('x-same'));
+  });
+
+  it('renders a single populated map flat, without a pair or a diff marker', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:header',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: { 'x-single': 'single-value' },
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain('请求头');
+    expect(html).toContain('x-single');
+    expect(html).toContain('single-value');
+    expect(html).not.toContain('客户端发送');
+    expect(html).not.toContain('转发到上游');
+    expect(html).not.toContain('已变更');
+    // The response direction has neither map, so it is hidden entirely.
+    expect(html).not.toContain('响应头');
+  });
+
+  it('renders an original-only response map flat, without a pair or a marker', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:header',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            responseHeadersOriginal: { 'x-orig': 'orig-value' },
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain('响应头');
+    expect(html).toContain('x-orig');
+    expect(html).toContain('orig-value');
+    expect(html).not.toContain('上游返回');
+    expect(html).not.toContain('返回客户端');
+    expect(html).not.toContain('已变更');
+  });
+});
+
 describe('RequestDetail subagent marker', () => {
   it('shows the marker source for a subagent request', () => {
     const html = renderToStaticMarkup(
