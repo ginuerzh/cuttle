@@ -147,6 +147,38 @@ export function RequestDetail({ request }: { request: RequestRow }) {
   const cap = request.capture;
   const requestCount = headerCount(cap?.requestHeaders, cap?.requestHeadersForwarded);
   const responseCount = headerCount(cap?.responseHeadersOriginal, cap?.responseHeaders);
+  const headerPanels = [
+    ...(requestCount > 0
+      ? [{
+          key: 'request',
+          label: `${t('请求头')} (${requestCount})`,
+          extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
+          children: (
+            <HeaderDirection
+              beforeLabel={t('客户端发送')}
+              afterLabel={t('转发到上游')}
+              before={cap?.requestHeaders}
+              after={cap?.requestHeadersForwarded}
+            />
+          ),
+        }]
+      : []),
+    ...(responseCount > 0
+      ? [{
+          key: 'response',
+          label: `${t('响应头')} (${responseCount})`,
+          extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
+          children: (
+            <HeaderDirection
+              beforeLabel={t('上游返回')}
+              afterLabel={t('返回客户端')}
+              before={cap?.responseHeadersOriginal}
+              after={cap?.responseHeaders}
+            />
+          ),
+        }]
+      : []),
+  ];
   const attempts = request.attempts ?? [];
   const hasPreview = !!(
     cap?.requestOriginal ||
@@ -274,41 +306,9 @@ export function RequestDetail({ request }: { request: RequestRow }) {
               <Typography.Text code>{`${cap.requestSha256 || '—'} / ${cap.responseSha256 || '—'}`}</Typography.Text>
             </Descriptions.Item>
           </Descriptions>
-          <Collapse
-            style={{ marginBottom: 12 }}
-            items={[
-              ...(requestCount > 0
-                ? [{
-                    key: 'request',
-                    label: `${t('请求头')} (${requestCount})`,
-                    extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
-                    children: (
-                      <HeaderDirection
-                        beforeLabel={t('客户端发送')}
-                        afterLabel={t('转发到上游')}
-                        before={cap.requestHeaders}
-                        after={cap.requestHeadersForwarded}
-                      />
-                    ),
-                  }]
-                : []),
-              ...(responseCount > 0
-                ? [{
-                    key: 'response',
-                    label: `${t('响应头')} (${responseCount})`,
-                    extra: isTruncated(cap, 'headerSnapshot') ? <TruncatedHint /> : null,
-                    children: (
-                      <HeaderDirection
-                        beforeLabel={t('上游返回')}
-                        afterLabel={t('返回客户端')}
-                        before={cap.responseHeadersOriginal}
-                        after={cap.responseHeaders}
-                      />
-                    ),
-                  }]
-                : []),
-            ]}
-          />
+          {headerPanels.length > 0 ? (
+            <Collapse style={{ marginBottom: 12 }} items={headerPanels} />
+          ) : null}
           {hasPreview ? (
             <>
               <Preview label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />

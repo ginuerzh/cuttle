@@ -321,6 +321,10 @@ describe('HeaderDirection', () => {
     expect(html.split('client-value').length - 1).toBe(1);
     expect(html.split('forwarded-value').length - 1).toBe(1);
     expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
+    // Before above, after below, and the paint sitting between them means it is
+    // on the after line. Swapping the two lines would invert what the drawer says.
+    expect(html.indexOf('client-value')).toBeLessThan(html.indexOf('color:var(--gw-warning)'));
+    expect(html.indexOf('color:var(--gw-warning)')).toBeLessThan(html.indexOf('forwarded-value'));
   });
 
   it('shows a dash above an injected header', () => {
@@ -343,6 +347,12 @@ describe('HeaderDirection', () => {
     expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
   });
 
+  it('renders two identical empty values as a blank line, not a dash', () => {
+    const html = dir({ 'x-e': '' }, { 'x-e': '' });
+    expect(html.split('—').length - 1).toBe(0);
+    expect(html).not.toContain('color:var(--gw-warning)');
+  });
+
   it('keeps keys that differ only in case as separate rows', () => {
     const html = dir({ Accept: 'a' }, { accept: 'b' });
     expect(html).toContain('Accept');
@@ -356,6 +366,8 @@ describe('HeaderDirection', () => {
     );
     expect(html.split('single-value').length - 1).toBe(1);
     expect(html).not.toContain('color:var(--gw-warning)');
+    // A flat list has no before/after, so no line carries a direction label.
+    expect(html).not.toContain('客户端发送');
   });
 
   it('labels the stacked lines and keeps the union sorted', () => {
@@ -426,6 +438,8 @@ describe('RequestDetail header panels', () => {
     );
     expect(html).not.toContain('请求头');
     expect(html).not.toContain('响应头');
+    // No stray empty panel either: the shell must not render at all.
+    expect(html).not.toContain('ant-collapse');
   });
 
   it('keeps the truncation glyph visible while collapsed', () => {
