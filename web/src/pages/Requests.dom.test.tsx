@@ -248,12 +248,32 @@ describe('RequestsPage capture rule', () => {
     selectOption(document.body, '路由（留空表示全部）', 'strong');
 
     await act(async () => {
-      buttonByText(document.body, '开始捕获').click();
+      (document.body.querySelector('button[aria-label="开始捕获"]') as HTMLButtonElement).click();
     });
     await settle();
 
     expect(createCaptureMock).toHaveBeenCalledWith(
       expect.objectContaining({ route: 'r_0000000001' }),
     );
+  });
+
+  it('renders 刷新 and 开始捕获 as icon-only actions while keeping 捕获 as text', async () => {
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="刷新"]');
+    expect(refresh).not.toBeNull();
+    expect(refresh?.textContent?.trim()).toBe('');
+
+    const captureBtn = buttonByText(container, '捕获');
+    expect(captureBtn.textContent?.replace(/\s+/g, '')).toBe('捕获');
+    act(() => {
+      captureBtn.click();
+    });
+    await settle();
+
+    const startBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="开始捕获"]');
+    expect(startBtn).not.toBeNull();
+    expect(startBtn?.textContent?.trim()).toBe('');
   });
 });

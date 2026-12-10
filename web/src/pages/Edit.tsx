@@ -15,8 +15,9 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ArrowDownOutlined, ArrowUpOutlined, HolderOutlined, MinusCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, DisconnectOutlined, HolderOutlined, MinusCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { Connection } from '@xyflow/react';
+import { IconAction } from '../components/IconAction';
 import { StatusHint } from '../components/statusIcons';
 import {
   createNode,
@@ -135,9 +136,7 @@ function ProviderKeyEditor({
           />
         </div>
       ))}
-      <Button type="dashed" size="small" block icon={<PlusOutlined />} style={{ marginTop: 6 }} onClick={onAdd}>
-        {tr('添加 key')}
-      </Button>
+      <IconAction type="dashed" size="small" block label={tr('添加 key')} icon={<PlusOutlined />} style={{ marginTop: 6 }} onClick={onAdd} />
     </Form.Item>
   );
 }
@@ -166,16 +165,15 @@ function KeyField({ label, extra }: { label: string; extra?: string }) {
                 />
               </div>
             ))}
-            <Button
+            <IconAction
               type="dashed"
               size="small"
               block
+              label={tr('添加 key')}
               icon={<PlusOutlined />}
               style={{ marginTop: 6 }}
               onClick={() => add({ name: '', key: '' })}
-            >
-              {tr('添加 key')}
-            </Button>
+            />
           </>
         )}
       </Form.List>
@@ -564,9 +562,7 @@ export function ProviderForm({ provider, onSaved }: { provider: Provider; onSave
         <Button type="primary" loading={busy} onClick={save}>
           {tr('保存')}
         </Button>
-        <Button danger loading={busy} onClick={remove}>
-          {tr('删除')}
-        </Button>
+        <IconAction danger label={tr('删除')} icon={<DeleteOutlined />} loading={busy} onClick={remove} />
       </Space>
     </Form>
   );
@@ -807,9 +803,7 @@ export function RouteForm({ route, config, onSaved, health }: { route: Route; co
         <Button type="primary" loading={busy} onClick={save}>
           {tr('保存')}
         </Button>
-        <Button danger loading={busy} onClick={remove}>
-          {tr('删除')}
-        </Button>
+        <IconAction danger label={tr('删除')} icon={<DeleteOutlined />} loading={busy} onClick={remove} />
       </Space>
     </Form>
   );
@@ -977,9 +971,7 @@ export function NodeForm({
         <Button type="primary" loading={busy} onClick={save}>
           {tr('保存')}
         </Button>
-        <Button danger loading={busy} onClick={remove}>
-          {tr('删除')}
-        </Button>
+        <IconAction danger label={tr('删除')} icon={<DeleteOutlined />} loading={busy} onClick={remove} />
       </Space>
     </Form>
   );
@@ -1210,9 +1202,7 @@ function EntrypointBindingsField({ routes }: { routes: Route[] }) {
               />
             </div>
           ))}
-          <Button type="dashed" size="small" block icon={<PlusOutlined />} style={{ marginTop: 8 }} onClick={() => add({})}>
-            {tr('添加路由绑定')}
-          </Button>
+          <IconAction type="dashed" size="small" block label={tr('添加路由绑定')} icon={<PlusOutlined />} style={{ marginTop: 8 }} onClick={() => add({})} />
         </>
       )}
     </Form.List>
@@ -1311,9 +1301,7 @@ export function EntrypointForm({
         <Button type="primary" loading={busy} onClick={save}>
           {tr('保存')}
         </Button>
-        <Button danger loading={busy} onClick={remove}>
-          {tr('删除')}
-        </Button>
+        <IconAction danger label={tr('删除')} icon={<DeleteOutlined />} loading={busy} onClick={remove} />
       </Space>
     </Form>
   );
@@ -1481,9 +1469,7 @@ export function EntrypointEdgeForm({
         <Button type="primary" loading={busy} onClick={save} disabled={!connected}>
           {tr('保存')}
         </Button>
-        <Button danger loading={busy} onClick={remove} disabled={!entrypoint || !routeID}>
-          {tr('断开')}
-        </Button>
+        <IconAction danger label={tr('断开')} icon={<DisconnectOutlined />} loading={busy} onClick={remove} disabled={!entrypoint || !routeID} />
       </Space>
     </div>
   );
@@ -1531,9 +1517,7 @@ export function EdgeForm({ id, config, onSaved }: { id: string; config: ConfigRe
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
           {tr('模型映射和 backup/weight 都在 Node 面板里改。')}
         </Typography.Paragraph>
-        <Button danger loading={busy} onClick={remove} disabled={!route}>
-          {tr('断开')}
-        </Button>
+        <IconAction danger label={tr('断开')} icon={<DisconnectOutlined />} loading={busy} onClick={remove} disabled={!route} />
       </div>
     );
   }
@@ -1568,9 +1552,7 @@ export function EdgeForm({ id, config, onSaved }: { id: string; config: ConfigRe
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
           {tr('Node 指向哪个 Provider 由 Node 的 provider 字段决定，请在 Node 面板修改。')}
         </Typography.Paragraph>
-        <Button danger loading={busy} onClick={remove} disabled={!node}>
-          {tr('断开')}
-        </Button>
+        <IconAction danger label={tr('断开')} icon={<DisconnectOutlined />} loading={busy} onClick={remove} disabled={!node} />
       </div>
     );
   }

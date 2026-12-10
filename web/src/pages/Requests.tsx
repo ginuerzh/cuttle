@@ -12,10 +12,12 @@ import {
   Typography,
   message,
 } from 'antd';
+import { CompressOutlined, DeleteOutlined, FilterOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { createCaptureRule, deleteCaptureRule, getAlerts, getErrorSummary, getRequests, getSeries, listCaptureRules, listGatewayKeys } from '../api/client';
 import { translate as t } from '../i18n';
 import type { Alert, CaptureRule, ConfigResponse, ErrorSummary, GatewayKey, RequestRow, SeriesResponse } from '../api/types';
 import { RequestDetailDrawer } from '../components/RequestDetail';
+import { IconAction } from '../components/IconAction';
 import { TruncatedHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 import { ListCard } from '../components/ListCard';
@@ -197,9 +199,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
               </Tag>
             ))}
             {errorClass ? (
-              <Button size="small" type="link" onClick={() => setErrorClass('')}>
-                {t('清除筛选')}
-              </Button>
+              <IconAction size="small" type="link" label={t('清除筛选')} icon={<FilterOutlined />} onClick={() => setErrorClass('')} />
             ) : null}
           </Space>
           {errorSummary.topMessages.length > 0 ? (
@@ -333,9 +333,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         <Checkbox checked={capturedOnly} onChange={(e) => setCapturedOnly(e.target.checked)}>
           {t('仅捕获正文')}
         </Checkbox>
-        <Button size="small" loading={loading} onClick={() => setTick((t) => t + 1)}>
-          {t('刷新')}
-        </Button>
+        <IconAction size="small" label={t('刷新')} icon={<ReloadOutlined />} loading={loading} onClick={() => setTick((t) => t + 1)} />
         <Button
           size="small"
           onClick={() => {
@@ -353,9 +351,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           <Space wrap style={{ marginBottom: 4 }}>
             <Typography.Text strong>{t('会话趋势')}</Typography.Text>
             {zoom ? (
-              <Button size="small" type="link" onClick={() => setZoom(null)}>
-                {t('清除缩放')}
-              </Button>
+              <IconAction size="small" type="link" label={t('清除缩放')} icon={<CompressOutlined />} onClick={() => setZoom(null)} />
             ) : null}
           </Space>
           <SessionChart
@@ -447,9 +443,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             value={captureReason}
             onChange={(e) => setCaptureReason(e.target.value)}
           />
-          <Button type="primary" loading={captureBusy} onClick={() => void startCapture()}>
-            {t('开始捕获')}
-          </Button>
+          <IconAction type="primary" label={t('开始捕获')} icon={<PlayCircleOutlined />} loading={captureBusy} onClick={() => void startCapture()} />
 
           <Typography.Title level={5}>{t('活动规则')}</Typography.Title>
           {rules.length === 0 ? (
@@ -458,9 +452,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             rules.map((r) => (
               <Space key={r.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>{`${entityLabel(r.route, labels.routes) || '*'} · ${r.clientModel || '*'} · ${r.reason} · ${r.used}/${r.limit}`}</span>
-                <Button size="small" danger onClick={() => void removeRule(r.id)}>
-                  {t('删除')}
-                </Button>
+                <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} onClick={() => void removeRule(r.id)} />
               </Space>
             ))
           )}
