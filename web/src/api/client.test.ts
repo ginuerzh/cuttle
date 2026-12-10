@@ -221,12 +221,12 @@ it('updates the capture policy', async () => {
   vi.stubGlobal('document', { cookie: '' });
   const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetchMock);
-  await putStatsCapture({ mode: 'errors', sampleRate: 0.5, maxBytes: 1048576, retain: '24h' });
+  await putStatsCapture({ mode: 'header', sampleRate: 0.5, maxBytes: 1048576, retain: '24h', headerNames: ['x-corp-trace'] });
   expect(fetchMock).toHaveBeenCalledWith(
     '/api/stats/capture',
     expect.objectContaining({
       method: 'PUT',
-      body: JSON.stringify({ mode: 'errors', sampleRate: 0.5, maxBytes: 1048576, retain: '24h' }),
+      body: JSON.stringify({ mode: 'header', sampleRate: 0.5, maxBytes: 1048576, retain: '24h', headerNames: ['x-corp-trace'] }),
     }),
   );
 });

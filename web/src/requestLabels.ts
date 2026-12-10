@@ -39,6 +39,10 @@ export function gatewayKeyLabel(row: RequestRow): string {
   return key ? `key:${key}` : '';
 }
 
+export function bodyCaptureLabel(row: RequestRow): string {
+  return row.hasBodyCapture ? t('已捕获正文') : '';
+}
+
 export function retryLabel(row: RequestRow): string {
   const count = row.retries ?? 0;
   if (count <= 0) return '';

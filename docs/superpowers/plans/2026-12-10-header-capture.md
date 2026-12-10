@@ -404,12 +404,12 @@ git commit -m "feat(web): expose the capture ladder and header names in settings
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, see git log for this task's commit.
+- Files actually changed: `web/src/api/types.ts` (`ConfigResponse.stats.capture.headerNames`, `RequestCapture.requestHeadersForwarded`/`responseHeadersOriginal`, `RequestRow.hasBodyCapture`), `web/src/api/client.ts` (`putStatsCapture` gains `headerNames: string[]`), `web/src/api/client.test.ts`, `web/src/pages/Settings.tsx` (section renamed to `捕获`, `header` mode with per-option descriptions, `headerNames` tags selector lower-cased/deduped on submit), `web/src/locales/en-US.ts`, `web/src/pages/Requests.tsx` (`仅捕获正文` filter, badge driven by `hasBodyCapture` via `bodyCaptureLabel`), `web/src/requestLabels.ts` (`bodyCaptureLabel`), `web/src/pages/Requests.test.ts`, `web/src/pages/Settings.dom.test.tsx`, and this plan record.
+- Tests/commands and results: RED `cd web && npx vitest run src/pages/Settings.dom.test.tsx src/pages/Requests.test.ts` → FAIL (1 of 32 in the Settings file run: `input[placeholder="x-custom, accept"]` was null). GREEN `cd web && npx vitest run src/pages/Settings.dom.test.tsx` → 3 passed. Full web gate `cd web && npx tsc --noEmit && npm test` → ok, 52 test files / 516 tests passed.
+- Review findings and fixes: the Settings tags test located the search input by its `placeholder` attribute, but antd v5/rc-select tags mode renders the placeholder as a `.ant-select-selection-placeholder` span, not an input attribute, so the selector could never match. Corrected the locator to the `.ant-select-selection-search-input` inside the form item labelled `请求头名称`, re-querying it after the first tag commits, and carrying `keyCode: 13`/`code: 'Enter'` on the Enter keydown (as `Edit.dom.test.tsx` does). An Escape press closes the dropdown before the second Enter, because the first Enter opens it and rc-select only commits a tag on Enter while closed. The test additionally asserts both names render as tags before submitting; the existing assertion that `putStatsCapture` receives `['x-corp-trace', 'accept']` is unchanged.
+- Deferred items/limitations: UI behaviour verified by TypeScript, Vitest and jsdom only; no browser visual check.
 
 ---
 

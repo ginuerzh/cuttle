@@ -50,14 +50,19 @@ export function SettingsPage({
     sampleRate?: number;
     maxBytes: number;
     retain: string;
+    headerNames?: string[];
   }) => {
     setCaptureBusy(true);
     try {
+      const headerNames = [
+        ...new Set((v.headerNames ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean)),
+      ];
       await putStatsCapture({
         mode: v.mode,
         sampleRate: v.sampleRate ?? 0.01,
         maxBytes: v.maxBytes,
         retain: v.retain,
+        headerNames,
       });
       message.success(t('捕获配置已保存'));
       onConfigSaved?.();
@@ -82,7 +87,7 @@ export function SettingsPage({
         <Descriptions.Item label={t('聚合保留')}>{config.stats?.retainRollups || t('默认 2160h')}</Descriptions.Item>
       </Descriptions>
 
-      <Divider orientation="left">{t('错误捕获')}</Divider>
+      <Divider orientation="left">{t('捕获')}</Divider>
       <Form
         form={captureForm}
         layout="vertical"
@@ -92,17 +97,34 @@ export function SettingsPage({
           sampleRate: config.stats?.capture?.sampleRate ?? 0.01,
           maxBytes: config.stats?.capture?.maxBytes ?? 1048576,
           retain: config.stats?.capture?.retain ?? '24h',
+          headerNames: config.stats?.capture?.headerNames ?? [],
         }}
         onFinish={submitCapture}
       >
         <Form.Item name="mode" label={t('捕获模式')}>
           <Select
             options={[
-              { value: 'off', label: t('不捕获') },
-              { value: 'errors', label: t('仅错误') },
-              { value: 'sample', label: t('抽样') },
+              { value: 'off', label: t('不捕获'), desc: t('不保存任何请求头或正文') },
+              { value: 'header', label: t('仅请求头'), desc: t('每个请求都保存请求头，不保存正文') },
+              { value: 'errors', label: t('仅错误'), desc: t('失败请求保存请求头和正文，成功只保存请求头') },
+              { value: 'sample', label: t('抽样'), desc: t('被抽中的请求保存请求头和正文，其余只保存请求头') },
             ]}
+            optionRender={(option) => (
+              <div>
+                <div>{option.label}</div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {option.data.desc as string}
+                </Typography.Text>
+              </div>
+            )}
           />
+        </Form.Item>
+        <Form.Item
+          name="headerNames"
+          label={t('请求头名称')}
+          extra={t('留空保存全部请求头；填写后只保存列出的请求头')}
+        >
+          <Select mode="tags" tokenSeparators={[',', ' ']} placeholder="x-custom, accept" />
         </Form.Item>
         <Form.Item name="sampleRate" label={t('抽样比例')} hidden={captureMode !== 'sample'}>
           <InputNumber min={0} max={1} step={0.01} style={{ width: '100%' }} />
