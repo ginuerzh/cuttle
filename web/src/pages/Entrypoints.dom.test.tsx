@@ -71,12 +71,6 @@ async function settle() {
   });
 }
 
-function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
-  const buttons = Array.from(container.querySelectorAll('button'));
-  const button = buttons.find((b) => (b.textContent ?? '').trim() === text);
-  if (!button) throw new Error(`button ${text} not found; have ${buttons.map((b) => b.textContent).join('|')}`);
-  return button as HTMLButtonElement;
-}
 
 describe('EntrypointsPage binding health', () => {
   beforeEach(() => {
@@ -107,7 +101,9 @@ describe('EntrypointsPage binding health', () => {
     expect(getEntrypointHealthMock).toHaveBeenCalledTimes(1);
 
     act(() => {
-      buttonByText(container, '↓').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const down = container.querySelector<HTMLButtonElement>('button[aria-label="下移"]');
+      if (!down) throw new Error('button 下移 not found');
+      down.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     });
     await settle();
 

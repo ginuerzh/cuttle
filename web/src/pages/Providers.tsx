@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Drawer, Empty, Modal, Popconfirm, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { IconAction } from '../components/IconAction';
 import { deleteProvider, getPresets, getProviderModels, testProvider, updateProvider } from '../api/client';
 import type { ConfigResponse, Preset, Provider, ProviderModel } from '../api/types';
 import { translate as t } from '../i18n';
@@ -152,9 +153,7 @@ export function ProvidersPage({ config, onReload }: { config: ConfigResponse; on
         <Typography.Title level={4} style={{ margin: 0 }}>
           {t('提供商')}
         </Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => void openAdd()}>
-          {t('添加')}
-        </Button>
+        <IconAction type="primary" label={t('添加')} icon={<PlusOutlined />} onClick={() => void openAdd()} />
       </Space>
       {config.providers.length === 0 ? <Empty /> : config.providers.map((p) => (
         <ListCard
@@ -199,11 +198,11 @@ export function ProvidersPage({ config, onReload }: { config: ConfigResponse; on
           }
           actions={
             <>
-              <Button size="small" onClick={() => void test(p)}>{t('测试')}</Button>
+              <IconAction size="small" label={t('测试')} icon={<ExperimentOutlined />} onClick={() => void test(p)} />
               <Button size="small" onClick={() => void showModels(p.id, p.name)}>{t('模型')}</Button>
-              <Button size="small" onClick={() => setEditing(p)}>{t('编辑')}</Button>
+              <IconAction size="small" label={t('编辑')} icon={<EditOutlined />} onClick={() => setEditing(p)} />
               <Popconfirm title={t('删除 {name}?', { name: p.name })} onConfirm={() => void remove(p.id)}>
-                <Button size="small" danger>{t('删除')}</Button>
+                <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />
               </Popconfirm>
             </>
           }
@@ -244,9 +243,13 @@ export function ProvidersPage({ config, onReload }: { config: ConfigResponse; on
               />
               <span style={{ fontSize: 12 }}>{t('全局启用')}</span>
             </Space>
-            <Button size="small" loading={modelsBusy} onClick={() => models && void showModels(models.id, models.name, true)}>
-              {t('刷新')}
-            </Button>
+            <IconAction
+              size="small"
+              label={t('刷新')}
+              icon={<ReloadOutlined />}
+              loading={modelsBusy}
+              onClick={() => models && void showModels(models.id, models.name, true)}
+            />
           </div>
         }
         onCancel={() => setModels(null)}

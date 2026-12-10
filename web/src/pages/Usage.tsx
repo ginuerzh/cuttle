@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
-  Button,
   Card,
   Col,
   Descriptions,
@@ -23,6 +22,7 @@ import { useIsMobile } from '../components/useIsMobile';
 import { BalanceChart } from '../components/BalanceChart';
 import type { ChartLine } from '../components/BalanceChart';
 import { ListPage } from '../components/ListPage';
+import { IconAction } from '../components/IconAction';
 import { StatusHint } from '../components/statusIcons';
 import { currencySymbol, formatCount } from '../format';
 import { translate as t } from '../i18n';
@@ -249,9 +249,7 @@ export function UsagePage() {
               options={RANGES.map((r) => ({ ...r, label: t(r.label) }))}
             />
           ) : null}
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load(true)}>
-            {t('刷新')}
-          </Button>
+          <IconAction label={t('刷新')} icon={<ReloadOutlined />} loading={loading} onClick={() => void load(true)} />
         </Space>
         {data ? (
           <Typography.Text type="secondary">

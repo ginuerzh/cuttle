@@ -13,7 +13,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   createGatewayKey,
   deleteGatewayKey,
@@ -32,6 +32,7 @@ import type {
 } from '../api/types';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { IconAction } from '../components/IconAction';
 import { StatusHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 import { formatCount } from '../format';
@@ -135,7 +136,7 @@ export function GatewayKeyCard({
                 title={t('轮换 {name} 的密钥?', { name: item.name })}
                 onConfirm={onRotate}
               >
-                <Button size="small">{t('轮换')}</Button>
+                <IconAction size="small" label={t('轮换')} icon={<SyncOutlined />} />
               </Popconfirm>
             ) : null}
             {onDelete ? (
@@ -143,9 +144,7 @@ export function GatewayKeyCard({
                 title={t('删除网关密钥 {name}?', { name: item.name })}
                 onConfirm={onDelete}
               >
-                <Button size="small" danger>
-                  {t('删除')}
-                </Button>
+                <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />
               </Popconfirm>
             ) : null}
           </>
@@ -354,13 +353,9 @@ export function GatewayKeysPage() {
             onChange={(value) => setRangeMs(Number(value))}
             options={RANGES.map((r) => ({ ...r, label: t(r.label) }))}
           />
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-            {t('刷新')}
-          </Button>
+          <IconAction label={t('刷新')} icon={<ReloadOutlined />} loading={loading} onClick={() => void load()} />
         </Space>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
-          {t('添加网关密钥')}
-        </Button>
+        <IconAction type="primary" label={t('添加网关密钥')} icon={<PlusOutlined />} onClick={() => setAddOpen(true)} />
       </Space>
 
       {loaded && !keysError && state === 'none' ? (
@@ -370,9 +365,7 @@ export function GatewayKeysPage() {
           style={{ marginBottom: 12 }}
           message={t('未配置网关密钥，数据面当前不鉴权')}
           action={
-            <Button size="small" onClick={() => setAddOpen(true)}>
-              {t('添加网关密钥')}
-            </Button>
+            <IconAction size="small" label={t('添加网关密钥')} icon={<PlusOutlined />} onClick={() => setAddOpen(true)} />
           }
         />
       ) : null}

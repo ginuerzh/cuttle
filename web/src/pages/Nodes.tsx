@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Button, Drawer, Empty, Popconfirm, Space, Switch, Tag, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { Drawer, Empty, Popconfirm, Space, Switch, Tag, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { IconAction } from '../components/IconAction';
 import { deleteNode, updateNode } from '../api/client';
 import { translate as t } from '../i18n';
 import type { ConfigResponse, Node } from '../api/types';
@@ -64,9 +65,7 @@ export function NodesPage({
         <Typography.Title level={4} style={{ margin: 0 }}>
           {t('节点')}
         </Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
-          {t('添加')}
-        </Button>
+        <IconAction type="primary" label={t('添加')} icon={<PlusOutlined />} onClick={() => setAdding(true)} />
       </Space>
       <div style={{ marginTop: 12 }}>
         {config.nodes.length === 0 ? <Empty /> : config.nodes.map((n) => {
@@ -91,9 +90,9 @@ export function NodesPage({
               }
               actions={
                 <>
-                  <Button size="small" onClick={() => setEditing(n)}>{t('编辑')}</Button>
+                  <IconAction size="small" label={t('编辑')} icon={<EditOutlined />} onClick={() => setEditing(n)} />
                   <Popconfirm title={t('删除 {name}?', { name: n.name })} onConfirm={() => void remove(n.id)}>
-                    <Button size="small" danger>{t('删除')}</Button>
+                    <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />
                   </Popconfirm>
                 </>
               }
