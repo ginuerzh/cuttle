@@ -40,12 +40,6 @@
   --gw-edge-label-bg: #1e293b;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #root {
