@@ -5,6 +5,7 @@
   --gw-text: #0f172a;
   --gw-text-muted: #64748b;
   --gw-text-metrics: #075985;
+  --gw-warning: #d97706;
   --gw-node-text-muted: #64748b;
   --gw-login-bg: #f1f5f9;
   --gw-control-border: #cbd5e1;
@@ -26,6 +27,7 @@
   --gw-text: #e2e8f0;
   --gw-text-muted: #94a3b8;
   --gw-text-metrics: #7dd3fc;
+  --gw-warning: #fbbf24;
   --gw-node-text-muted: #cbd5e1;
   --gw-login-bg: #0f172a;
   --gw-control-border: #334155;
