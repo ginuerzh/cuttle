@@ -577,13 +577,16 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   holding key ids; the create modal takes one name and value per key.
 - Admin UI source strings are Chinese and translated through
   `web/src/locales/en-US.ts`. Add both sides for new text.
-- Status hints and single-meaning actions are glyphs: a status renders through
-  `StatusHint`, an action through `IconAction`, each carrying its localized
-  string on the tooltip and on `aria-label`. A translated label changes width
-  between locales and shifts everything after it. Kept as text, deliberately:
-  badges that carry a number, controls that display the current value, dialog
-  commits (`保存`/`确定`/`取消`/`关闭`), and every data tag — api names,
-  entity kinds, model ids, counts, status codes.
+- Status hints and compact actions are glyphs, grouped consistently without
+  mixing icon-only and text buttons in the same row: statuses render through
+  `StatusHint`, and list-card row actions, compact toolbar triggers (add,
+  refresh, capture), and inline micro-actions (copy, clear, reorder) render
+  through `IconAction` with their localized string on the tooltip and on
+  `aria-label`. Kept as text (or icon + text) as cohesive groups: form and
+  dialog footers (`保存`/`删除`/`断开`/`开始捕获`/`确定`/`取消`/`关闭`/`登录`),
+  full-width form add bars (`添加 key`/`添加路由绑定`), stacked sidebar chrome
+  controls (theme, language, `退出`), mode/reset controls (`编辑`/`重置统计`),
+  numbered badges, and every data tag.
 - List pages use the shared `ListPage`/`ListCard` single-column layout. The
   navigation is a Drawer at every width.
 - Entrypoints reorder with up/down controls and save the whole list; routes no

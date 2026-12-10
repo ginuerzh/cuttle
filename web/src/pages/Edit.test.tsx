@@ -275,7 +275,7 @@ describe('EntrypointForm bindings', () => {
     );
     expect(html.indexOf('primary')).toBeGreaterThan(-1);
     expect(html.indexOf('primary')).toBeLessThan(html.indexOf('backup'));
-    expect(html).toContain('aria-label="添加路由绑定"');
+    expect(html).toContain('添加路由绑定');
     // The probe moved to the topology edge, so the drawer shows neither the
     // command nor its schedule nor the old toggle.
     expect(html).not.toContain('placeholder="curl');
@@ -399,7 +399,7 @@ describe('EdgeForm', () => {
     const html = renderToStaticMarkup(
       <EdgeForm id="entrypoint:e_0000000001->route:r_0000000001" config={config} onSaved={async () => undefined} />,
     );
-    expect(html).toContain('aria-label="断开"');
+    expect(html.replace(/\s+/g, '')).toContain('断开');
   });
 
   it('shows the route name and the probe editor of the binding it names', () => {
@@ -432,12 +432,12 @@ describe('EdgeForm', () => {
     const html = renderToStaticMarkup(
       <EdgeForm id="node:n_0000000001|provider:p_0000000001" config={config} onSaved={async () => undefined} />,
     );
-    expect(html).toContain('aria-label="断开"');
+    expect(html.replace(/\s+/g, '')).toContain('断开');
   });
 });
 
 describe('EntrypointForm action boundaries', () => {
-  it('keeps 保存 as text while rendering 删除 and 添加路由绑定 as icon-only', () => {
+  it('keeps form footer 保存/删除 and block 添加路由绑定 as text while keeping row micro-actions icon-only', () => {
     const config = {
       providers: [],
       nodes: [],
@@ -452,9 +452,10 @@ describe('EntrypointForm action boundaries', () => {
         onSaved={async () => undefined}
       />,
     );
-    expect(html.replace(/\s+/g, '')).toContain('>保存<');
-    expect(html).toContain('aria-label="删除"');
-    expect(html).toContain('aria-label="添加路由绑定"');
+    const compact = html.replace(/\s+/g, '');
+    expect(compact).toContain('>保存<');
+    expect(compact).toContain('>删除<');
+    expect(html).toContain('添加路由绑定');
     expect((html.match(/aria-label="上移"/g) ?? []).length).toBe(1);
     expect((html.match(/aria-label="删除绑定"/g) ?? []).length).toBe(1);
   });

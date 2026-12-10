@@ -92,7 +92,7 @@ describe('GatewayKeysPage rename', () => {
     expect(container.textContent).toContain('claude-code');
 
     act(() => {
-      buttonByText(container, '重命名').click();
+      (container.querySelector('button[aria-label="重命名"]') as HTMLButtonElement).click();
     });
 
     const input = document.body.querySelector('.ant-modal input') as HTMLInputElement;
@@ -114,7 +114,7 @@ describe('GatewayKeysPage rename', () => {
     const renameView = render(<GatewayKeysPage />);
     await settle();
     act(() => {
-      buttonByText(renameView.container, '重命名').click();
+      (renameView.container.querySelector('button[aria-label=\"重命名\"]') as HTMLButtonElement).click();
     });
     expect(document.body.querySelector('.ant-modal')?.textContent).toContain(hint);
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
-  Button,
   Drawer,
   Input,
   Modal,
@@ -13,7 +12,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   createGatewayKey,
   deleteGatewayKey,
@@ -123,13 +122,9 @@ export function GatewayKeyCard({
       actions={
         historical ? undefined : (
           <>
-            <Button size="small" onClick={onSessions}>
-              {t('会话')}
-            </Button>
+            <IconAction size="small" label={t('会话')} icon={<HistoryOutlined />} onClick={onSessions} />
             {onRename ? (
-              <Button size="small" onClick={onRename}>
-                {t('重命名')}
-              </Button>
+              <IconAction size="small" label={t('重命名')} icon={<EditOutlined />} onClick={onRename} />
             ) : null}
             {onRotate ? (
               <Popconfirm
