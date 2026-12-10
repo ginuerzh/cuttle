@@ -43,6 +43,34 @@ describe('GatewayKeyCard', () => {
     expect(html).toContain('缓存 500');
     expect(html).toContain('aria-label="启用 claude-code"');
   });
+
+  it('renders the disabled and deleted states as glyphs, not text', () => {
+    const disabledHtml = renderToStaticMarkup(
+      <GatewayKeyCard item={{ id: 'gk_0000000002', name: 'disabled-key', keyPreview: 'sk-...0000', enabled: false }} />,
+    );
+    expect(disabledHtml).toContain('aria-label="已禁用"');
+    expect(disabledHtml).not.toContain('>已禁用<');
+
+    const deletedHtml = renderToStaticMarkup(
+      <GatewayKeyCard
+        item={{ id: 'gk_0000000003', name: 'old-key', keyPreview: 'sk-...1111', enabled: false }}
+        usage={{
+          id: 'gk_0000000003',
+          name: 'old-key',
+          configured: false,
+          enabled: false,
+          keyPreview: 'sk-...1111',
+          requests: 1,
+          errors: 0,
+          inputTokens: 10,
+          outputTokens: 20,
+          cachedTokens: 0,
+        }}
+      />,
+    );
+    expect(deletedHtml).toContain('aria-label="已删除"');
+    expect(deletedHtml).not.toContain('>已删除<');
+  });
 });
 
 describe('GatewaySecretContent', () => {

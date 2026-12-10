@@ -1,8 +1,9 @@
-import { Badge, Button, Select, Space, Switch, Tag } from 'antd';
+import { Badge, Button, Select, Space, Switch } from 'antd';
 import { EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import { translate as t } from '../i18n';
 import type { AppNotification } from '../notifications';
 import { NotificationBell } from './NotificationBell';
+import { StatusHint } from './statusIcons';
 
 export interface OverviewRange {
   label: string;
@@ -70,7 +71,7 @@ export function OverviewToolbar({
       </Space>
       <Space wrap size={8}>
         {editing ? (
-          <Tag color="orange">{t('编辑模式 · 统计已暂停')}</Tag>
+          <StatusHint name="editing" />
         ) : (
           <>
             {!isMobile ? (

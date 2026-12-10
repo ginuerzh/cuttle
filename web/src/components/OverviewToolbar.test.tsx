@@ -89,7 +89,8 @@ describe('OverviewToolbar', () => {
     );
 
     expect(html).toContain('>退出编辑<');
-    expect(html).toContain('编辑模式 · 统计已暂停');
+    expect(html).toContain('aria-label="编辑模式 · 统计已暂停"');
+    expect(html).not.toContain('>编辑模式 · 统计已暂停<');
     expect(html).not.toContain('ant-select');
     expect(html).not.toContain('ant-switch');
     expect(html).not.toContain('重置统计');
