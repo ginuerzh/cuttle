@@ -149,7 +149,7 @@ describe('RequestDetail', () => {
 });
 
 describe('RequestDetail header pairs', () => {
-  it('renders request and response values for every key', () => {
+  it('collapses both directions and hides their values', () => {
     const html = renderToStaticMarkup(
       <RequestDetail
         request={{
@@ -168,47 +168,24 @@ describe('RequestDetail header pairs', () => {
               'x-only-forwarded': 'only-after',
               'x-same': 'same-value',
             },
-            responseHeadersOriginal: {
-              'x-resp-changed': 'upstream-value',
-              'x-resp-same': 'resp-same',
-            },
-            responseHeaders: {
-              'x-resp-changed': 'delivered-value',
-              'x-resp-same': 'resp-same',
-            },
+            responseHeadersOriginal: { 'x-resp-changed': 'upstream-value' },
+            responseHeaders: { 'x-resp-changed': 'delivered-value' },
           },
         }}
       />,
     );
 
-    // One paired heading per direction, with both side labels.
-    expect(html).toContain('请求头');
-    expect(html).toContain('客户端发送');
-    expect(html).toContain('转发到上游');
-    expect(html).toContain('响应头');
-    expect(html).toContain('上游返回');
-    expect(html).toContain('返回客户端');
-
-    // Both sides of a changed key, and one-sided keys, are shown.
-    expect(html).toContain('client-value');
-    expect(html).toContain('forwarded-value');
-    expect(html).toContain('only-before');
-    expect(html).toContain('only-after');
-    expect(html).toContain('same-value');
-    expect(html).toContain('upstream-value');
-    expect(html).toContain('delivered-value');
-
-    // A key present on one side only shows a dash in the opposite cell.
-    expect(html.slice(html.indexOf('x-only-client'), html.indexOf('x-only-forwarded'))).toContain('—');
-    expect(html.slice(html.indexOf('x-only-forwarded'), html.indexOf('x-same'))).toContain('—');
-
-    // Sorted union order within the request pair.
-    expect(html.indexOf('x-changed')).toBeLessThan(html.indexOf('x-only-client'));
-    expect(html.indexOf('x-only-client')).toBeLessThan(html.indexOf('x-only-forwarded'));
-    expect(html.indexOf('x-only-forwarded')).toBeLessThan(html.indexOf('x-same'));
+    // Row rendering is covered by the HeaderDirection tests; here only the
+    // folded surface shows: a label with its row count and none of the values.
+    expect(html).toContain('请求头 (4)');
+    expect(html).toContain('响应头 (1)');
+    expect(html).not.toContain('client-value');
+    expect(html).not.toContain('forwarded-value');
+    expect(html).not.toContain('upstream-value');
+    expect(html).not.toContain('delivered-value');
   });
 
-  it('renders a single populated map flat, without a pair or a diff marker', () => {
+  it('shows one panel for a single-map direction and hides the absent one', () => {
     const html = renderToStaticMarkup(
       <RequestDetail
         request={{
@@ -223,17 +200,13 @@ describe('RequestDetail header pairs', () => {
       />,
     );
 
-    expect(html).toContain('请求头');
-    expect(html).toContain('x-single');
-    expect(html).toContain('single-value');
-    expect(html).not.toContain('客户端发送');
-    expect(html).not.toContain('转发到上游');
-    expect(html).not.toContain('已变更');
+    expect(html).toContain('请求头 (1)');
+    expect(html).not.toContain('x-single');
     // The response direction has neither map, so it is hidden entirely.
     expect(html).not.toContain('响应头');
   });
 
-  it('renders an original-only response map flat, without a pair or a marker', () => {
+  it('shows one panel for an original-only response map', () => {
     const html = renderToStaticMarkup(
       <RequestDetail
         request={{
@@ -248,12 +221,9 @@ describe('RequestDetail header pairs', () => {
       />,
     );
 
-    expect(html).toContain('响应头');
-    expect(html).toContain('x-orig');
-    expect(html).toContain('orig-value');
-    expect(html).not.toContain('上游返回');
-    expect(html).not.toContain('返回客户端');
-    expect(html).not.toContain('已变更');
+    expect(html).toContain('响应头 (1)');
+    expect(html).not.toContain('x-orig');
+    expect(html).not.toContain('请求头');
   });
 
   it('shows a truncated tag when headerSnapshot is in truncatedFields', () => {
@@ -336,7 +306,7 @@ describe('RequestDetail subagent marker', () => {
 
 const dir = (before: Record<string, string>, after: Record<string, string>) =>
   renderToStaticMarkup(
-    <HeaderDirection title="请求头" beforeLabel="客户端发送" afterLabel="转发到上游" before={before} after={after} />,
+    <HeaderDirection beforeLabel="客户端发送" afterLabel="转发到上游" before={before} after={after} />,
   );
 
 describe('HeaderDirection', () => {
@@ -382,9 +352,98 @@ describe('HeaderDirection', () => {
 
   it('renders a single populated map flat, without a second line', () => {
     const html = renderToStaticMarkup(
-      <HeaderDirection title="请求头" beforeLabel="客户端发送" afterLabel="转发到上游" before={{ 'x-single': 'single-value' }} />,
+      <HeaderDirection beforeLabel="客户端发送" afterLabel="转发到上游" before={{ 'x-single': 'single-value' }} />,
     );
     expect(html.split('single-value').length - 1).toBe(1);
     expect(html).not.toContain('color:var(--gw-warning)');
+  });
+
+  it('labels the stacked lines and keeps the union sorted', () => {
+    const html = dir(
+      { 'x-changed': 'client-value', 'x-only-client': 'only-before', 'x-same': 'same-value' },
+      { 'x-changed': 'forwarded-value', 'x-only-forwarded': 'only-after', 'x-same': 'same-value' },
+    );
+
+    // The direction of each line lives on its title, not on a visible caption.
+    expect(html).toContain('title="客户端发送"');
+    expect(html).toContain('title="转发到上游"');
+
+    expect(html).toContain('client-value');
+    expect(html).toContain('forwarded-value');
+    expect(html).toContain('only-before');
+    expect(html).toContain('only-after');
+    expect(html.split('same-value').length - 1).toBe(1);
+
+    // A key present on one side only shows a dash on the other line.
+    expect(html.slice(html.indexOf('x-only-client'), html.indexOf('x-only-forwarded'))).toContain('—');
+    expect(html.slice(html.indexOf('x-only-forwarded'), html.indexOf('x-same'))).toContain('—');
+
+    // Sorted union order.
+    expect(html.indexOf('x-changed')).toBeLessThan(html.indexOf('x-only-client'));
+    expect(html.indexOf('x-only-client')).toBeLessThan(html.indexOf('x-only-forwarded'));
+    expect(html.indexOf('x-only-forwarded')).toBeLessThan(html.indexOf('x-same'));
+  });
+});
+
+describe('RequestDetail header panels', () => {
+  it('titles each panel with its row count and keeps the values collapsed', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:headers',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: { 'x-a': '1', 'x-b': '2' },
+            requestHeadersForwarded: { 'x-a': '1' },
+            responseHeadersOriginal: { 'x-r': 'r' },
+            responseHeaders: { 'x-r': 'r' },
+          },
+        }}
+      />,
+    );
+    expect(html).toContain('请求头 (2)');
+    expect(html).toContain('响应头 (1)');
+    expect(html).not.toContain('x-a');
+    expect(html).not.toContain('x-r');
+  });
+
+  it('renders no panel when both maps of a direction are empty', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:headers',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: {},
+            requestHeadersForwarded: {},
+          },
+        }}
+      />,
+    );
+    expect(html).not.toContain('请求头');
+    expect(html).not.toContain('响应头');
+  });
+
+  it('keeps the truncation glyph visible while collapsed', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:headers',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestHeaders: { 'x-a': '1' },
+            truncatedFields: ['headerSnapshot'],
+          },
+        }}
+      />,
+    );
+    expect(html).toContain('请求头 (1)');
+    expect(html).toContain('aria-label="已截断"');
   });
 });
