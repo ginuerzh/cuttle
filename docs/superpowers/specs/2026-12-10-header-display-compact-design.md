@@ -27,7 +27,11 @@ not the headers.
   the direction — the colour alone says "this value was replaced".
 - `请求头` and `响应头` are collapsed by default, each panel titled with its
   row count.
-- A truncated snapshot still shows its `已截断` tag while collapsed.
+- A truncated snapshot still shows its truncation hint while collapsed.
+- `已截断` renders as an icon badge rather than a text tag, so its footprint
+  is identical in every locale.
+- That rule is written down as a convention: a hint that carries one meaning
+  prefers an icon, while tags that carry data stay text.
 
 ## Non-goals / anti-goals
 
@@ -37,6 +41,9 @@ not the headers.
 - Old captures holding a single map keep today's flat list; they have no
   before/after to stack.
 - Not a general redesign of the drawer.
+- Not a conversion of every existing status tag in the console. The
+  convention is written down and this change applies it to `已截断`; sweeping
+  `已禁用`, `旧数据`, `缓存`, `无流量` and friends is a separate pass.
 
 ## Constraints and current behavior
 
@@ -106,8 +113,33 @@ hover without costing space.
 Both directions move into one antd `Collapse` with `items`, no
 `defaultActiveKey`, so both start collapsed and antd does not mount their
 bodies. Each label is `请求头 (22)` using the union count, with the
-`已截断` tag beside it in `extra` so it survives collapsing. A direction with
-no data at all yields no item, as today.
+truncation badge beside it in `extra` so it survives collapsing. A direction
+with no data at all yields no item, as today.
+
+### Hints are icons
+
+A text tag is only stable in one language. `已截断` is four characters in
+Chinese and nine in English, so the same row is wider or narrower depending on
+the locale, and everything after it shifts. A glyph occupies the same box in
+every locale.
+
+`已截断` therefore becomes an icon badge: a new `HintBadge` component in
+`web/src/components/HintBadge.tsx` renders an `@ant-design/icons` glyph
+wrapped in a `Tooltip` whose title is the localized string, with the same
+string on `aria-label` so the meaning survives for screen readers and for
+`renderToStaticMarkup` tests, where antd tooltips do not emit a `title`
+attribute. The visible footprint is the glyph alone.
+
+It replaces all three text tags — the list row in `web/src/pages/Requests.tsx`
+and both the preview and header-direction uses in
+`web/src/components/RequestDetail.tsx` — and the inline `/ 已截断` suffix in
+the `流式终止` row, which becomes JSX so the glyph can follow the text.
+The two existing colours (`warning` and `volcano`) collapse into one.
+
+The rule, to be recorded in `AGENTS.md` under the web invariants: a hint that
+carries a single meaning is an icon; a tag that carries data — an api name, a
+count, a model id, an entity kind — stays text. The localized string stays as
+the tooltip and `aria-label`.
 
 ### Unchanged paths
 
@@ -128,7 +160,8 @@ directly for:
 - stripped key → value above `—`;
 - each line carries `客户端发送` / `转发到上游` as a `title` tooltip;
 - single-map capture → flat list, no second line;
-- `truncated` → the `已截断` tag.
+- a truncated snapshot renders the glyph with `已截断` on `aria-label` and no
+  visible `已截断` text.
 
 `RequestDetail` tests then cover only the collapsed surface: the panel titles
 with counts are present and no header value appears in the markup. The
@@ -139,6 +172,10 @@ rewritten along that split, and `已变更` assertions are dropped.
 
 - Whether the warning line keeps the `code` monospace treatment; keeping it
   is the default so the two lines stay aligned.
+- The glyph itself. `ScissorOutlined` reads as "cut off", which is what
+  truncation means here, and is distinct enough not to be confused with
+  generic warnings; `WarningOutlined` is the safer, blander choice. Pick one
+  and keep it identical at all three sites.
 - Whether the count in the title is the union of both maps or the number of
   rendered rows — they are the same number today, so pick the union and say
   so in a comment if it is not obvious.
