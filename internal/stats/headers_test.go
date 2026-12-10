@@ -83,6 +83,24 @@ func TestCaptureHeaders(t *testing.T) {
 			want: map[string]string{"accept": "application/json"},
 		},
 		{
+			name:  "blank-only names stores nothing",
+			names: []string{""},
+			h: http.Header{
+				"Authorization": {"Bearer secret"},
+				"Accept":        {"application/json"},
+			},
+			want: nil,
+		},
+		{
+			name:  "whitespace-only names stores nothing",
+			names: []string{" "},
+			h: http.Header{
+				"Authorization": {"Bearer secret"},
+				"Accept":        {"application/json"},
+			},
+			want: nil,
+		},
+		{
 			name:  "listed names match case-insensitively",
 			names: []string{"Accept"},
 			h: http.Header{
@@ -153,6 +171,58 @@ func TestCaptureHeadersBudgetClipsOversizeDeterministically(t *testing.T) {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("kept headers are not the sorted prefix: missing %q (kept %+v)", name, got)
 		}
+	}
+}
+
+func TestCaptureHeadersFirstPairExceedsBudget(t *testing.T) {
+	h := http.Header{
+		"X-Big": {strings.Repeat("v", maxHeaderSnapshotBytes)},
+	}
+	b := newHeaderBudget()
+	got := b.capture(h, nil)
+	if got != nil {
+		t.Fatalf("capture() = %+v, want nil when the first pair alone exceeds the budget", got)
+	}
+	if !b.truncated {
+		t.Fatal("truncated = false, want true when the first pair exceeds the budget")
+	}
+	if b.left != maxHeaderSnapshotBytes {
+		t.Fatalf("budget left = %d, want %d (nothing charged for a dropped pair)", b.left, maxHeaderSnapshotBytes)
+	}
+}
+
+func TestCaptureHeadersSharedBudgetIsCumulative(t *testing.T) {
+	b := newHeaderBudget()
+	firstHeader := http.Header{
+		"X-A": {strings.Repeat("a", 10000)},
+	}
+	first := b.capture(firstHeader, nil)
+	if want := map[string]string{"x-a": strings.Repeat("a", 10000)}; !reflect.DeepEqual(first, want) {
+		t.Fatalf("first capture() = %+v, want x-a only", first)
+	}
+	if b.truncated {
+		t.Fatal("truncated = true after first capture, want false (first pair fits)")
+	}
+
+	// With a fresh budget both 6000-byte values would fit; with the shared
+	// budget left after x-a, only the first (in sorted order) fits.
+	secondHeader := http.Header{
+		"X-B": {strings.Repeat("b", 6000)},
+		"X-C": {strings.Repeat("c", 6000)},
+	}
+	second := b.capture(secondHeader, nil)
+	if want := map[string]string{"x-b": strings.Repeat("b", 6000)}; !reflect.DeepEqual(second, want) {
+		t.Fatalf("second capture() = %d headers, want only x-b (cumulative budget)", len(second))
+	}
+	if !b.truncated {
+		t.Fatal("truncated = false after second capture, want true (x-c clipped by shared budget)")
+	}
+	total := chargedHeaderBytes(first) + chargedHeaderBytes(second)
+	if total > maxHeaderSnapshotBytes {
+		t.Fatalf("combined charged sum %d exceeds budget %d", total, maxHeaderSnapshotBytes)
+	}
+	if b.left != maxHeaderSnapshotBytes-total {
+		t.Fatalf("budget left = %d, want %d (budget minus combined charged %d)", b.left, maxHeaderSnapshotBytes-total, total)
 	}
 }
 
