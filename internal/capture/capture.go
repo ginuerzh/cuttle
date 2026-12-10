@@ -135,6 +135,16 @@ func (m *Manager) SetPolicy(p Policy) {
 	m.policy = p
 }
 
+// Mode returns the current capture mode, normalised the same way
+// HeadersEnabled normalises it (trimmed and lower-cased). It lets callers
+// label a synthesised header snapshot with the configured mode, e.g.
+// "mode:header", without reading the policy directly.
+func (m *Manager) Mode() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return strings.ToLower(strings.TrimSpace(m.policy.Mode))
+}
+
 // HeadersEnabled reports whether the current mode stores header snapshots:
 // true for header, errors and sample, false for off and empty.
 func (m *Manager) HeadersEnabled() bool {

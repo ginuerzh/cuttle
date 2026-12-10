@@ -257,6 +257,32 @@ func TestHeadersEnabledFollowsMode(t *testing.T) {
 	}
 }
 
+func TestModeReturnsNormalizedMode(t *testing.T) {
+	cases := []struct {
+		mode string
+		want string
+	}{
+		{mode: "off", want: "off"},
+		{mode: "", want: ""},
+		{mode: "HEADER", want: "header"},
+		{mode: " Errors ", want: "errors"},
+		{mode: " SAMPLE ", want: "sample"},
+	}
+	for _, tc := range cases {
+		m := testManager(Policy{Mode: tc.mode, MaxBytes: 64})
+		if got := m.Mode(); got != tc.want {
+			t.Errorf("Mode(mode=%q) = %q, want %q", tc.mode, got, tc.want)
+		}
+	}
+
+	// Mode follows SetPolicy, like the rest of the policy reads.
+	m := testManager(Policy{Mode: "off", MaxBytes: 64})
+	m.SetPolicy(Policy{Mode: " Header ", MaxBytes: 64})
+	if got := m.Mode(); got != "header" {
+		t.Fatalf("Mode() after SetPolicy = %q, want header", got)
+	}
+}
+
 func TestHeaderNamesReturnsCopy(t *testing.T) {
 	m := testManager(Policy{Mode: "header", MaxBytes: 64})
 	names := []string{"x-a"}
