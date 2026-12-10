@@ -276,12 +276,12 @@ git commit -m "feat(stats): store forwarded headers and mark rows that carry bod
 ```
 
 **Implementation record** (fill in when the task is done):
-- Date/status:
-- Repo + commit SHA:
-- Files actually changed:
-- Tests/commands and results:
-- Review findings and fixes:
-- Deferred items/limitations:
+- Date/status: 2026-12-10 — done.
+- Repo + commit SHA: cuttle, see git log for this task's commit.
+- Files actually changed: `internal/capture/capture.go` (`Capture.RequestHeadersForwarded`, `Capture.ResponseHeadersOriginal`, `FieldHeaderSnapshot = "headerSnapshot"`), `internal/stats/store.go` (`Request.HasBodyCapture`, fresh-table and `ensureColumns` additions for `request_headers_forwarded`/`response_headers_original`/`has_body`, `has_body` computed in `PutCapture` and written on insert/upsert, `GetCapture` scan/decode for both new maps, second `has_body = 1` EXISTS in both `Query` and `Get` feeding `HasBodyCapture` while `HasCapture` stays plain row-exists, and `Filter.Captured` requiring `has_body = 1`), `internal/stats/store_test.go` (`TestCaptureForwardedHeadersRoundtrip`, `TestCapturedFilterMeansBody`, `TestOldCaptureRowsReadAsNoBody`), and this plan record. No existing test was changed: the full gate passed with `internal/admin`'s `TestRequestsExposeCapture` unchanged because its capture carries a body preview.
+- Tests/commands and results: RED `GOWORK=off go test ./internal/stats -run 'TestCaptureForwardedHeaders|TestCapturedFilter|TestOldCaptureRows' -count=1` → build failed (unknown fields `RequestHeadersForwarded`/`ResponseHeadersOriginal`); GREEN same (`-v`) → all three PASS. `GOWORK=off go test ./internal/stats -count=1` → ok; `GOWORK=off go build ./...` → ok; `GOWORK=off go vet ./...` → ok; `GOWORK=off go test ./... -count=1` → all packages PASS.
+- Review findings and fixes: none yet (controller review pending).
+- Deferred items/limitations: nothing populates the two new maps yet (Task 5); pre-upgrade capture rows get `has_body = 0` from the additive column default with no backfill, so they read as body-less under `captured=1` even when a body preview survives, per the design's "old rows read as no body" rule.
 
 ---
 

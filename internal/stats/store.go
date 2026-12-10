@@ -64,6 +64,7 @@ type Request struct {
 	BytesIn        uint64           `json:"bytesIn"`
 	BytesOut       uint64           `json:"bytesOut"`
 	HasCapture     bool             `json:"hasCapture,omitempty"`
+	HasBodyCapture bool             `json:"hasBodyCapture,omitempty"`
 	Capture        *capture.Capture `json:"capture,omitempty"`
 	// Attempts holds the discarded attempts of this client request when it
 	// arrived for recording; it is never selected back into Request.
@@ -250,7 +251,10 @@ func (s *Store) migrate(fresh bool) error {
 			request_sha256 TEXT NOT NULL DEFAULT '',
 			response_sha256 TEXT NOT NULL DEFAULT '',
 			request_headers TEXT NOT NULL DEFAULT '{}',
+			request_headers_forwarded TEXT NOT NULL DEFAULT '{}',
+			response_headers_original TEXT NOT NULL DEFAULT '{}',
 			response_headers TEXT NOT NULL DEFAULT '{}',
+			has_body INTEGER NOT NULL DEFAULT 0,
 			truncated_fields TEXT NOT NULL DEFAULT '',
 			sse_events INTEGER NOT NULL DEFAULT 0,
 			reason TEXT NOT NULL DEFAULT '',
@@ -357,9 +361,12 @@ func (s *Store) migrate(fresh bool) error {
 		return err
 	}
 	if err := s.ensureColumns("request_captures", map[string]string{
-		"request_headers":  "TEXT NOT NULL DEFAULT '{}'",
-		"response_headers": "TEXT NOT NULL DEFAULT '{}'",
-		"truncated_fields": "TEXT NOT NULL DEFAULT ''",
+		"request_headers":           "TEXT NOT NULL DEFAULT '{}'",
+		"request_headers_forwarded": "TEXT NOT NULL DEFAULT '{}'",
+		"response_headers_original": "TEXT NOT NULL DEFAULT '{}'",
+		"response_headers":          "TEXT NOT NULL DEFAULT '{}'",
+		"has_body":                  "INTEGER NOT NULL DEFAULT 0",
+		"truncated_fields":          "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -1088,7 +1095,8 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source,
-		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id)
+		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
+		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests` + where + ` ORDER BY ts DESC LIMIT ? OFFSET ?`
 	args = append(args, limit, max(f.Offset, 0))
 
@@ -1108,7 +1116,8 @@ func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source,
-		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id)
+		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
+		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests WHERE request_id = ?`
 	rows, err := s.db.QueryContext(ctx, q, id)
 	if err != nil {
@@ -1142,12 +1151,17 @@ func (s *Store) PutCapture(ctx context.Context, requestID string, c *capture.Cap
 	if created.IsZero() {
 		created = time.Now()
 	}
+	hasBody := c.RequestOriginal != "" || c.RequestRewritten != "" ||
+		c.ResponseOriginal != "" || c.ResponseRewritten != "" ||
+		c.SSEFirstOriginal != "" || c.SSEFirstRewritten != "" ||
+		c.SSELastOriginal != "" || c.SSELastRewritten != ""
 	_, err := s.db.ExecContext(ctx, `INSERT INTO request_captures
 		(request_id, request_original, request_rewritten, response_original, response_rewritten,
 		 sse_first_original, sse_first_rewritten, sse_last_original, sse_last_rewritten,
-		 request_sha256, response_sha256, request_headers, response_headers, truncated_fields,
+		 request_sha256, response_sha256, request_headers, request_headers_forwarded,
+		 response_headers_original, response_headers, has_body, truncated_fields,
 		 sse_events, reason, created_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(request_id) DO UPDATE SET
 			request_original=excluded.request_original,
 			request_rewritten=excluded.request_rewritten,
@@ -1160,14 +1174,18 @@ func (s *Store) PutCapture(ctx context.Context, requestID string, c *capture.Cap
 			request_sha256=excluded.request_sha256,
 			response_sha256=excluded.response_sha256,
 			request_headers=excluded.request_headers,
+			request_headers_forwarded=excluded.request_headers_forwarded,
+			response_headers_original=excluded.response_headers_original,
 			response_headers=excluded.response_headers,
+			has_body=excluded.has_body,
 			truncated_fields=excluded.truncated_fields,
 			sse_events=excluded.sse_events,
 			reason=excluded.reason,
 			created_at=excluded.created_at`,
 		requestID, c.RequestOriginal, c.RequestRewritten, c.ResponseOriginal, c.ResponseRewritten,
 		c.SSEFirstOriginal, c.SSEFirstRewritten, c.SSELastOriginal, c.SSELastRewritten,
-		c.RequestSHA256, c.ResponseSHA256, marshalHeaders(c.RequestHeaders), marshalHeaders(c.ResponseHeaders),
+		c.RequestSHA256, c.ResponseSHA256, marshalHeaders(c.RequestHeaders), marshalHeaders(c.RequestHeadersForwarded),
+		marshalHeaders(c.ResponseHeadersOriginal), marshalHeaders(c.ResponseHeaders), boolInt(hasBody),
 		marshalTruncated(c.TruncatedFields),
 		c.SSIEvents, c.Reason, created.UnixMilli())
 	return err
@@ -1199,15 +1217,16 @@ func marshalHeaders(h map[string]string) string {
 func (s *Store) GetCapture(ctx context.Context, requestID string) (*capture.Capture, error) {
 	var c capture.Capture
 	var created int64
-	var reqHeaders, respHeaders, truncatedFields string
+	var reqHeaders, reqHeadersForwarded, respHeadersOriginal, respHeaders, truncatedFields string
 	err := s.db.QueryRowContext(ctx, `SELECT request_original, request_rewritten,
 		response_original, response_rewritten, sse_first_original, sse_first_rewritten,
 		sse_last_original, sse_last_rewritten, request_sha256, response_sha256,
-		request_headers, response_headers, truncated_fields, sse_events, reason, created_at
+		request_headers, request_headers_forwarded, response_headers_original, response_headers,
+		truncated_fields, sse_events, reason, created_at
 		FROM request_captures WHERE request_id = ?`, requestID).Scan(
 		&c.RequestOriginal, &c.RequestRewritten, &c.ResponseOriginal, &c.ResponseRewritten,
 		&c.SSEFirstOriginal, &c.SSEFirstRewritten, &c.SSELastOriginal, &c.SSELastRewritten,
-		&c.RequestSHA256, &c.ResponseSHA256, &reqHeaders, &respHeaders,
+		&c.RequestSHA256, &c.ResponseSHA256, &reqHeaders, &reqHeadersForwarded, &respHeadersOriginal, &respHeaders,
 		&truncatedFields, &c.SSIEvents, &c.Reason, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -1218,6 +1237,16 @@ func (s *Store) GetCapture(ctx context.Context, requestID string) (*capture.Capt
 	if reqHeaders != "" {
 		if err := json.Unmarshal([]byte(reqHeaders), &c.RequestHeaders); err != nil {
 			return nil, fmt.Errorf("decode request headers: %w", err)
+		}
+	}
+	if reqHeadersForwarded != "" {
+		if err := json.Unmarshal([]byte(reqHeadersForwarded), &c.RequestHeadersForwarded); err != nil {
+			return nil, fmt.Errorf("decode forwarded request headers: %w", err)
+		}
+	}
+	if respHeadersOriginal != "" {
+		if err := json.Unmarshal([]byte(respHeadersOriginal), &c.ResponseHeadersOriginal); err != nil {
+			return nil, fmt.Errorf("decode original response headers: %w", err)
 		}
 	}
 	if respHeaders != "" {
@@ -1243,14 +1272,14 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 		var sawDone, truncated int
 		var subagent int
 		var bytesIn, bytesOut int64
-		var hasCapture int
+		var hasCapture, hasBodyCapture int
 		if err := rows.Scan(&r.ID, &r.SID, &ts, &r.Model, &r.ClientModel,
 			&r.Provider, &r.Route, &r.Node, &r.GatewayKey, &r.Protocol,
 			&r.InboundProtocol, &r.ErrorStage, &r.ErrorDirection, &r.SSEPhase, &r.EventIndex,
 			&r.Effort, &r.Status, &r.Error, &r.ErrorClass, &r.DurationMS, &r.TTFTMS, &r.InputTokens, &r.OutputTokens, &r.CachedTokens,
 			&stream, &bytesIn, &bytesOut,
 			&r.URI, &r.Method, &r.ClientIP, &r.UserAgent, &r.Upstream, &r.ClientStatus,
-			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &hasCapture); err != nil {
+			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &hasCapture, &hasBodyCapture); err != nil {
 			return nil, err
 		}
 		r.TS = time.UnixMilli(ts).UTC()
@@ -1261,6 +1290,7 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 		r.BytesIn = uint64(bytesIn)
 		r.BytesOut = uint64(bytesOut)
 		r.HasCapture = hasCapture != 0
+		r.HasBodyCapture = hasBodyCapture != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -1472,7 +1502,7 @@ func (f Filter) where() (string, []any) {
 		conds = append(conds, "(status >= 400 OR error != '')")
 	}
 	if f.Captured {
-		conds = append(conds, "EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id)")
+		conds = append(conds, "EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)")
 	}
 	if f.ErrorClass != "" {
 		conds = append(conds, "error_class = ?")

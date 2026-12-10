@@ -493,6 +493,235 @@ func TestCaptureRoundTripAndCleanup(t *testing.T) {
 	}
 }
 
+func TestCaptureForwardedHeadersRoundtrip(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+
+	c := &capture.Capture{
+		RequestOriginal: "in", RequestRewritten: "out",
+		RequestHeaders:          map[string]string{"accept-encoding": "gzip", "user-agent": "cli"},
+		RequestHeadersForwarded: map[string]string{"accept-encoding": "gzip", "user-agent": "cuttle"},
+		ResponseHeadersOriginal: map[string]string{"set-cookie": "a=1", "x-upstream": "1"},
+		ResponseHeaders:         map[string]string{"set-cookie": "a=1", "x-gateway": "1"},
+		Reason:                  "mode:header",
+		CreatedAt:               time.Now().UTC(),
+	}
+	if err := s.PutCapture(ctx, "rid", c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetCapture(ctx, "rid")
+	if err != nil || got == nil {
+		t.Fatalf("capture = %+v err=%v", got, err)
+	}
+	if !reflect.DeepEqual(got.RequestHeaders, c.RequestHeaders) ||
+		!reflect.DeepEqual(got.RequestHeadersForwarded, c.RequestHeadersForwarded) ||
+		!reflect.DeepEqual(got.ResponseHeadersOriginal, c.ResponseHeadersOriginal) ||
+		!reflect.DeepEqual(got.ResponseHeaders, c.ResponseHeaders) {
+		t.Fatalf("headers = req:%+v fwd:%+v respOrig:%+v resp:%+v, want %+v",
+			got.RequestHeaders, got.RequestHeadersForwarded, got.ResponseHeadersOriginal, got.ResponseHeaders, c)
+	}
+
+	// A second PutCapture for the same request replaces (not merges) the maps.
+	c.RequestHeadersForwarded = map[string]string{"user-agent": "cuttle-v2"}
+	c.ResponseHeadersOriginal = map[string]string{"x-upstream": "2"}
+	if err := s.PutCapture(ctx, "rid", c); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetCapture(ctx, "rid")
+	if err != nil || got == nil {
+		t.Fatalf("capture after replace = %+v err=%v", got, err)
+	}
+	if !reflect.DeepEqual(got.RequestHeadersForwarded, c.RequestHeadersForwarded) ||
+		!reflect.DeepEqual(got.ResponseHeadersOriginal, c.ResponseHeadersOriginal) {
+		t.Fatalf("forwarded headers after replace = fwd:%+v respOrig:%+v, want %+v",
+			got.RequestHeadersForwarded, got.ResponseHeadersOriginal, c)
+	}
+
+	if capture.FieldHeaderSnapshot != "headerSnapshot" {
+		t.Fatalf("FieldHeaderSnapshot = %q, want headerSnapshot", capture.FieldHeaderSnapshot)
+	}
+}
+
+func TestCapturedFilterMeansBody(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	for _, id := range []string{"header-only", "body"} {
+		if err := s.Insert(ctx, Request{ID: id, SID: id, TS: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutCapture(ctx, "header-only", &capture.Capture{
+		RequestHeaders:          map[string]string{"accept": "application/json"},
+		RequestHeadersForwarded: map[string]string{"accept": "application/json"},
+		Reason:                  "mode:header", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCapture(ctx, "body", &capture.Capture{
+		RequestOriginal: "in", RequestHeaders: map[string]string{"accept": "application/json"},
+		Reason: "mode:errors", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := s.Query(ctx, Filter{Captured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != "body" {
+		t.Fatalf("captured=1 rows = %+v, want only the body row", rows)
+	}
+
+	all, err := s.Query(ctx, Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("all rows = %d, want 2", len(all))
+	}
+	byID := make(map[string]Request, len(all))
+	for _, r := range all {
+		byID[r.ID] = r
+	}
+	if h := byID["header-only"]; !h.HasCapture || h.HasBodyCapture {
+		t.Fatalf("header-only row hasCapture=%v hasBodyCapture=%v, want true/false", h.HasCapture, h.HasBodyCapture)
+	}
+	if b := byID["body"]; !b.HasCapture || !b.HasBodyCapture {
+		t.Fatalf("body row hasCapture=%v hasBodyCapture=%v, want true/true", b.HasCapture, b.HasBodyCapture)
+	}
+
+	// Detail (Get) carries the same answers.
+	hdr, err := s.Get(ctx, "header-only")
+	if err != nil || hdr == nil {
+		t.Fatalf("get header-only = %+v err=%v", hdr, err)
+	}
+	if !hdr.HasCapture || hdr.HasBodyCapture {
+		t.Fatalf("detail header-only hasCapture=%v hasBodyCapture=%v, want true/false", hdr.HasCapture, hdr.HasBodyCapture)
+	}
+	bod, err := s.Get(ctx, "body")
+	if err != nil || bod == nil {
+		t.Fatalf("get body = %+v err=%v", bod, err)
+	}
+	if !bod.HasCapture || !bod.HasBodyCapture {
+		t.Fatalf("detail body hasCapture=%v hasBodyCapture=%v, want true/true", bod.HasCapture, bod.HasBodyCapture)
+	}
+
+	// has_body is set from any of the eight body-preview fields.
+	bodyFields := []struct {
+		name string
+		set  func(*capture.Capture)
+	}{
+		{"RequestOriginal", func(c *capture.Capture) { c.RequestOriginal = "x" }},
+		{"RequestRewritten", func(c *capture.Capture) { c.RequestRewritten = "x" }},
+		{"ResponseOriginal", func(c *capture.Capture) { c.ResponseOriginal = "x" }},
+		{"ResponseRewritten", func(c *capture.Capture) { c.ResponseRewritten = "x" }},
+		{"SSEFirstOriginal", func(c *capture.Capture) { c.SSEFirstOriginal = "x" }},
+		{"SSEFirstRewritten", func(c *capture.Capture) { c.SSEFirstRewritten = "x" }},
+		{"SSELastOriginal", func(c *capture.Capture) { c.SSELastOriginal = "x" }},
+		{"SSELastRewritten", func(c *capture.Capture) { c.SSELastRewritten = "x" }},
+	}
+	for i, f := range bodyFields {
+		id := "field-" + f.name
+		if err := s.Insert(ctx, Request{ID: id, SID: id, TS: now.Add(time.Duration(i+1) * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+		cap := &capture.Capture{RequestHeaders: map[string]string{"accept": "x"}, CreatedAt: now}
+		f.set(cap)
+		if err := s.PutCapture(ctx, id, cap); err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.Get(ctx, id)
+		if err != nil || row == nil {
+			t.Fatalf("%s: get = %+v err=%v", f.name, row, err)
+		}
+		if !row.HasBodyCapture {
+			t.Fatalf("%s alone did not set has_body (hasBodyCapture=false)", f.name)
+		}
+	}
+}
+
+func TestOldCaptureRowsReadAsNoBody(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{
+		`CREATE TABLE requests (
+			request_id TEXT PRIMARY KEY, sid TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL,
+			model TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '', node TEXT NOT NULL DEFAULT '',
+			protocol TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 0,
+			error TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
+			input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+			cached_tokens INTEGER NOT NULL DEFAULT 0, stream INTEGER NOT NULL DEFAULT 0,
+			bytes_in INTEGER NOT NULL DEFAULT 0, bytes_out INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE request_captures (
+			request_id TEXT PRIMARY KEY,
+			request_original TEXT NOT NULL DEFAULT '', request_rewritten TEXT NOT NULL DEFAULT '',
+			response_original TEXT NOT NULL DEFAULT '', response_rewritten TEXT NOT NULL DEFAULT '',
+			sse_first_original TEXT NOT NULL DEFAULT '', sse_first_rewritten TEXT NOT NULL DEFAULT '',
+			sse_last_original TEXT NOT NULL DEFAULT '', sse_last_rewritten TEXT NOT NULL DEFAULT '',
+			request_sha256 TEXT NOT NULL DEFAULT '', response_sha256 TEXT NOT NULL DEFAULT '',
+			request_headers TEXT NOT NULL DEFAULT '{}', response_headers TEXT NOT NULL DEFAULT '{}',
+			sse_events INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0
+		)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().UnixMilli()
+	if _, err := db.Exec(`INSERT INTO requests(request_id, sid, ts, provider) VALUES('old', 'old', ?, 'p')`, now); err != nil {
+		t.Fatal(err)
+	}
+	// The old row carries a body preview but no has_body column yet.
+	if _, err := db.Exec(`INSERT INTO request_captures(request_id, request_original, request_headers, reason, created_at)
+		VALUES('old', 'oldbody', '{"accept":"x"}', 'mode:errors', ?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+
+	got, err := s.GetCapture(ctx, "old")
+	if err != nil || got == nil {
+		t.Fatalf("old capture = %+v err=%v", got, err)
+	}
+	if got.RequestOriginal != "oldbody" || got.RequestHeaders["accept"] != "x" {
+		t.Fatalf("old capture fields = %+v", got)
+	}
+	if len(got.RequestHeadersForwarded) != 0 || len(got.ResponseHeadersOriginal) != 0 {
+		t.Fatalf("old capture new maps = fwd:%+v orig:%+v, want empty", got.RequestHeadersForwarded, got.ResponseHeadersOriginal)
+	}
+
+	row, err := s.Get(ctx, "old")
+	if err != nil || row == nil {
+		t.Fatalf("old request = %+v err=%v", row, err)
+	}
+	if !row.HasCapture || row.HasBodyCapture {
+		t.Fatalf("old row hasCapture=%v hasBodyCapture=%v, want true/false", row.HasCapture, row.HasBodyCapture)
+	}
+
+	rows, err := s.Query(ctx, Filter{Captured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("captured=1 rows = %+v, want none for a pre-upgrade capture row", rows)
+	}
+}
+
 func TestOpenMigratesMonotonicSeq(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stats.sqlite")
 	db, err := sql.Open("sqlite", path)
