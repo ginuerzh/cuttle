@@ -4,7 +4,6 @@ import {
   Button,
   Divider,
   Drawer,
-  Grid,
   Form,
   Input,
   InputNumber,
@@ -56,6 +55,7 @@ import {
   unknownModels,
 } from './presets';
 import { ModelCard } from '../components/ModelCard';
+import { useIsMobile } from '../components/useIsMobile';
 import { Topology, type Selection } from './Topology';
 import { connectEntrypointRoute, disconnectEntrypointBinding, disconnectNodeProvider, planNodeProviderConnect } from './drafts';
 import type { NodeRouteHealth } from './routeHealth';
@@ -196,7 +196,7 @@ function ModelField({
   required?: boolean;
 }) {
   const form = Form.useFormInstance();
-  const isMobile = !Grid.useBreakpoint().md;
+  const isMobile = useIsMobile();
   const [picker, setPicker] = useState(false);
   const [query, setQuery] = useState('');
   const choices = enabledModels(models).filter((m) => {
@@ -1609,7 +1609,7 @@ export function AddButtons({ onAdd }: { onAdd: (kind: AddKind) => void }) {
 }
 
 export function Edit({ config, onReload, nodeHealth }: Props) {
-  const isMobile = !Grid.useBreakpoint().md;
+  const isMobile = useIsMobile();
   const [selection, setSelection] = useState<Selection>(null);
   const [addOpen, setAddOpen] = useState<AddKind | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -1733,16 +1733,16 @@ export function Edit({ config, onReload, nodeHealth }: Props) {
   return (
     <div style={{ display: 'flex', width: '100%', height: '100%' }}>
       <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 5 }}>
-          <Space wrap>
+        <div style={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, pointerEvents: 'none' }}>
+          <Space wrap style={{ pointerEvents: 'auto' }}>
             <AddButtons onAdd={(kind) => void openAdd(kind)} />
             {busy ? <Tag color="processing">{tr('应用中…')}</Tag> : null}
           </Space>
           {error ? (
-            <Alert style={{ marginTop: 8, maxWidth: 520 }} type="error" message={error} showIcon closable onClose={() => setError('')} />
+            <Alert style={{ marginTop: 8, maxWidth: 520, pointerEvents: 'auto' }} type="error" message={error} showIcon closable onClose={() => setError('')} />
           ) : null}
           {notice ? (
-            <Alert style={{ marginTop: 8, maxWidth: 520 }} type="info" message={notice} showIcon closable onClose={() => setNotice('')} />
+            <Alert style={{ marginTop: 8, maxWidth: 520, pointerEvents: 'auto' }} type="info" message={notice} showIcon closable onClose={() => setNotice('')} />
           ) : null}
         </div>
         <Topology config={config} metrics={null} onSelect={setSelection} editable onConnect={connect} nodeHealth={nodeHealth} />

@@ -14,6 +14,7 @@ import {
 import { changePassword, putStatsCapture } from '../api/client';
 import { translate as t } from '../i18n';
 import type { ConfigResponse } from '../api/types';
+import { useIsMobile } from '../components/useIsMobile';
 
 export function SettingsPage({
   config,
@@ -26,6 +27,7 @@ export function SettingsPage({
 }) {
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
+  const isMobile = useIsMobile();
   const [captureForm] = Form.useForm();
   const [captureBusy, setCaptureBusy] = useState(false);
   const captureMode = Form.useWatch('mode', captureForm) as string | undefined;
@@ -67,7 +69,7 @@ export function SettingsPage({
   };
 
   return (
-    <div style={{ padding: 20, width: '100%', overflow: 'auto', maxWidth: 760 }}>
+    <div style={{ padding: isMobile ? 12 : 20, width: '100%', maxWidth: 760, margin: '0 auto', overflowX: 'hidden' }}>
       <Typography.Title level={4} style={{ marginTop: 0 }}>
         {t('设置')}
       </Typography.Title>

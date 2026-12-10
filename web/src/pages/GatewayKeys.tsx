@@ -32,6 +32,7 @@ import type {
 } from '../api/types';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { useIsMobile } from '../components/useIsMobile';
 import { formatCount } from '../format';
 import { translate as t } from '../i18n';
 import { formatDateTime } from '../time';
@@ -196,6 +197,7 @@ export function GatewaySecretDialog({
 }
 
 export function GatewayKeysPage() {
+  const isMobile = useIsMobile();
   const [rangeMs, setRangeMs] = useState(RANGES[0].value);
   const [keys, setKeys] = useState<GatewayKey[]>([]);
   const [usage, setUsage] = useState<GatewayKeyUsageResponse | null>(null);
@@ -473,7 +475,7 @@ export function GatewayKeysPage() {
       <GatewaySecretDialog secret={secret} onClose={() => setSecret(null)} />
 
       <Drawer
-        width={520}
+        width={isMobile ? '100%' : 520}
         title={`${t('会话')} · ${sessionsKey}`}
         open={sessionsKey !== ''}
         onClose={() => {

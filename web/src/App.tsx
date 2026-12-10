@@ -5,7 +5,6 @@ import {
   Descriptions,
   Drawer,
   Dropdown,
-  Grid,
   Layout,
   Menu,
   Space,
@@ -45,6 +44,7 @@ import { Edit } from './pages/Edit';
 import { RequestDetailDrawer } from './components/RequestDetail';
 import { VersionFooter } from './components/VersionFooter';
 import { OverviewToolbar } from './components/OverviewToolbar';
+import { useIsMobile } from './components/useIsMobile';
 import { Topology, type Selection } from './pages/Topology';
 import { UsagePage } from './pages/Usage';
 import { splitEdgeId, splitId } from './pages/selection';
@@ -643,8 +643,7 @@ export default function App() {
   }, []);
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const { t } = useI18n();
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
+  const isMobile = useIsMobile();
   const [navOpen, setNavOpen] = useState(false);
   const [page, setPage] = useState<Page>('topology');
   const [selection, setSelection] = useState<Selection>(null);

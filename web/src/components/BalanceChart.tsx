@@ -106,7 +106,7 @@ export function BalanceChart({
               alignItems: 'center',
               gap: 6,
               fontSize: 12,
-              color: 'var(--gw-text-secondary, #6b7280)',
+              color: 'var(--gw-text-muted)',
             }}
           >
             <i

@@ -8,6 +8,7 @@ import { configLabels, entityLabel } from '../labels';
 import { AddNodeModal, NodeForm } from './Edit';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { useIsMobile } from '../components/useIsMobile';
 
 export function NodesPage({
   config,
@@ -16,6 +17,7 @@ export function NodesPage({
   config: ConfigResponse;
   onReload: () => Promise<void>;
 }) {
+  const isMobile = useIsMobile();
   const [editing, setEditing] = useState<Node | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export function NodesPage({
       </div>
       <Drawer
         open={!!editing}
-        width={420}
+        width={isMobile ? '100%' : 420}
         title={editing ? t('节点 · {name}', { name: editing.name }) : t('节点')}
         onClose={() => setEditing(null)}
         destroyOnClose

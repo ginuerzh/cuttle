@@ -216,7 +216,25 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           ) : null}
         </div>
       ) : null}
-      <Space wrap style={{ marginBottom: 12 }}>
+      <div
+        style={
+          isMobile
+            ? {
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 8,
+                alignItems: 'center',
+                marginBottom: 12,
+              }
+            : {
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                alignItems: 'center',
+                marginBottom: 12,
+              }
+        }
+      >
         <Select
           size="small"
           value={rangeMs}
@@ -327,7 +345,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           {t('捕获')}
         </Button>
         <Typography.Text type="secondary">{t('{count} 条', { count: rows.length })}</Typography.Text>
-      </Space>
+      </div>
 
       {chartWindow ? (
         <div style={{ marginBottom: 12 }}>

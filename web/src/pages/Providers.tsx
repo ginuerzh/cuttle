@@ -211,7 +211,7 @@ export function ProvidersPage({ config, onReload }: { config: ConfigResponse; on
       ))}
 
       <Drawer
-        width={420}
+        width={isMobile ? '100%' : 420}
         title={editing ? t('编辑 {name}', { name: editing.name }) : ''}
         open={!!editing}
         onClose={() => setEditing(null)}

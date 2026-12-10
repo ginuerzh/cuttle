@@ -8,8 +8,10 @@ import { configLabels, entityLabel } from '../labels';
 import { AddRouteModal, RouteForm } from './Edit';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { useIsMobile } from '../components/useIsMobile';
 
 export function RoutesPage({ config, onReload }: { config: ConfigResponse; onReload: () => Promise<void> }) {
+  const isMobile = useIsMobile();
   const [editing, setEditing] = useState<Route | null>(null);
   const [adding, setAdding] = useState(false);
   const [health, setHealth] = useState<RouteHealth[]>([]);
@@ -86,7 +88,7 @@ export function RoutesPage({ config, onReload }: { config: ConfigResponse; onRel
         );
       })}
 
-      <Drawer width={420} title={editing ? t('编辑 {name}', { name: editing.name }) : ''} open={!!editing} onClose={() => setEditing(null)} destroyOnClose>
+      <Drawer width={isMobile ? '100%' : 420} title={editing ? t('编辑 {name}', { name: editing.name }) : ''} open={!!editing} onClose={() => setEditing(null)} destroyOnClose>
         {editing ? (
           <RouteForm
             route={editing}

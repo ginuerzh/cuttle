@@ -7,6 +7,7 @@ import { entityLabel, labelMap, type LabelMap } from '../labels';
 import { AddEntrypointModal, EntrypointForm } from './Edit';
 import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
+import { useIsMobile } from '../components/useIsMobile';
 
 /**
  * One entrypoint card's subtitle: its globs and every binding in configured
@@ -66,6 +67,7 @@ export function EntrypointsPage({
    */
   health?: EntrypointHealth[];
 }) {
+  const isMobile = useIsMobile();
   const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [health, setHealth] = useState<EntrypointHealth[]>(latestHealth);
@@ -164,7 +166,7 @@ export function EntrypointsPage({
             <Typography.Text strong>{t('标记健康')}</Typography.Text>
             <Typography.Text type="secondary">{t('标记仅对 agent 客户端预期')}</Typography.Text>
             {markerHealth.map((row) => (
-              <div key={row.client} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '2px 0' }}>
+              <div key={row.client} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', padding: '2px 0' }}>
                 <Typography.Text style={{ minWidth: 120 }}>{row.client}</Typography.Text>
                 <Typography.Text type="secondary">
                   {row.marked} / {row.requests}
@@ -179,7 +181,7 @@ export function EntrypointsPage({
         </Card>
       ) : null}
 
-      <Drawer width={380} title={editing !== null ? t('编辑入口 #{index}', { index: editing }) : ''} open={editing !== null} onClose={() => setEditing(null)} destroyOnClose>
+      <Drawer width={isMobile ? '100%' : 380} title={editing !== null ? t('编辑入口 #{index}', { index: editing }) : ''} open={editing !== null} onClose={() => setEditing(null)} destroyOnClose>
         {editing !== null && config.entrypoints[editing] ? (
           <EntrypointForm
             key={editing}
