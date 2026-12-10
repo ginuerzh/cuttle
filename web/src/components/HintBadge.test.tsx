@@ -1,30 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it } from 'vitest';
-import { setActiveLang } from '../i18n';
-import { HintBadge, TruncatedHint } from './HintBadge';
-
-// The module-level default language follows the browser, which is English under
-// vitest. Pin it, or the first test sees `aria-label="Truncated"`.
-setActiveLang('zh-CN');
-
-afterEach(() => setActiveLang('zh-CN'));
+import { describe, expect, it } from 'vitest';
+import { HintBadge } from './HintBadge';
 
 describe('HintBadge', () => {
-  it('leaves the localized label in the markup exactly once, never as text', () => {
-    const html = renderToStaticMarkup(<TruncatedHint />);
+  it('leaves the label in the markup exactly once, never as text', () => {
+    const html = renderToStaticMarkup(<HintBadge label="已截断" icon={<span>i</span>} />);
     expect(html).toContain('aria-label="已截断"');
     expect(html.split('已截断').length - 1).toBe(1);
-  });
-
-  it('translates the accessible label with the active language', () => {
-    setActiveLang('en-US');
-    const html = renderToStaticMarkup(<TruncatedHint />);
-    expect(html).toContain('aria-label="Truncated"');
-    expect(html).not.toContain('已截断');
-  });
-
-  it('paints the glyph with the warning token', () => {
-    expect(renderToStaticMarkup(<TruncatedHint />)).toContain('color:var(--gw-warning)');
   });
 
   it('takes any label and glyph', () => {
@@ -34,7 +16,7 @@ describe('HintBadge', () => {
   });
 
   it('keeps the badge keyboard-focusable and hides the inner icon from assistive tech', () => {
-    const html = renderToStaticMarkup(<TruncatedHint />);
+    const html = renderToStaticMarkup(<HintBadge label="已截断" icon={<span>i</span>} />);
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('<span aria-hidden="true"');
   });

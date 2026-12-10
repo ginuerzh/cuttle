@@ -1,7 +1,5 @@
 import { Tooltip } from 'antd';
-import { ScissorOutlined } from '@ant-design/icons';
 import type { CSSProperties, ReactNode } from 'react';
-import { translate as t } from '../i18n';
 
 export type HintTone = 'warning' | 'danger' | 'info' | 'success' | 'muted';
 
@@ -39,9 +37,4 @@ export function HintBadge({
       </span>
     </Tooltip>
   );
-}
-
-/** The `已截断` hint; the glyph is shared so every call site looks the same. */
-export function TruncatedHint() {
-  return <HintBadge label={t('已截断')} icon={<ScissorOutlined />} />;
 }

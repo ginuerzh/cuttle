@@ -8,7 +8,7 @@ import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
 import { useIsMobile } from './useIsMobile';
-import { TruncatedHint } from './HintBadge';
+import { TruncatedHint } from './statusIcons';
 
 function Preview({ label, text, truncated }: { label: string; text?: string; truncated?: boolean }) {
   if (!text) return null;
