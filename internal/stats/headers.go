@@ -26,7 +26,9 @@ func newHeaderBudget() *headerBudget {
 
 // capture returns the subset of h to store: every header when names is nil or
 // empty, otherwise only the listed names (matched case-insensitively after
-// trimming). Keys are lower-cased and multi-value headers are joined with
+// trimming); a non-empty names list that normalizes to no names (blank
+// entries only) is an empty exact set and stores nothing. Keys are
+// lower-cased and multi-value headers are joined with
 // ", " in received order. Pairs are copied in sorted name order so the clip
 // is deterministic; each pair is charged len(name)+len(value)+4 against the
 // budget, and the first pair that would exceed the remaining budget sets
@@ -35,6 +37,7 @@ func (b *headerBudget) capture(h http.Header, names []string) map[string]string 
 	if len(h) == 0 {
 		return nil
 	}
+	hasNames := len(names) > 0
 	allowed := make(map[string]bool, len(names))
 	for _, name := range names {
 		if n := strings.ToLower(strings.TrimSpace(name)); n != "" {
@@ -60,7 +63,7 @@ func (b *headerBudget) capture(h http.Header, names []string) map[string]string 
 		if name == "" {
 			continue
 		}
-		if len(allowed) > 0 && !allowed[name] {
+		if hasNames && !allowed[name] {
 			continue
 		}
 		if _, seen := normalized[name]; !seen {
