@@ -20,12 +20,13 @@ not the headers.
 - Each direction renders two columns: name and value.
 - A row whose two sides are identical renders one line.
 - A row whose two sides differ renders two stacked lines: before on top,
-  after below.
+  after below, the second line in the theme's warning colour.
 - A key present on one side only is a difference; the absent side renders as
-  a muted em dash.
-- The `已变更` tag column is gone.
+  an em dash in the same warning colour.
+- The `已变更` tag column is gone, and neither an arrow nor a caption marks
+  the direction — the colour alone says "this value was replaced".
 - `请求头` and `响应头` are collapsed by default, each panel titled with its
-  row count, with one legend line stating which line is which.
+  row count.
 - A truncated snapshot still shows its `已截断` tag while collapsed.
 
 ## Non-goals / anti-goals
@@ -64,7 +65,8 @@ not the headers.
    stripped) that make the feature worth having.
 3. **One column, second line only for changed rows** (chosen). Repeating rows
    cost one line, changed rows cost two, and the diff needs no interaction.
-   Cost: rows differ in height, and the reader has to learn the legend once.
+   Cost: rows differ in height, and a two-line row relies on colour alone to
+   say which value won.
 
 ## Design
 
@@ -75,24 +77,29 @@ key:
 
 - both sides equal → one line holding the value;
 - both sides differ → two lines, `before` above and `after` below, the second
-  line prefixed with a muted `↓`;
-- one side missing → the same two-line form with the absent line rendered as
-  a muted `—`.
+  line in warning orange;
+- one side missing → the same two-line form, the absent line an `—` in the
+  same warning orange.
 
 The one-sided form is deliberate: a stripped header (`accept-encoding`) reads
-as value above, `↓ —` below, and an injected header (`x-api-key`) as `—`
-above, `↓ value` below. That is the whole point of keeping both sides, and it
-is why dropping the `已变更` column is safe — the difference is now shown by
-the shape of the row rather than by a tag.
+as the value above and an orange `—` below, an injected header (`x-api-key`)
+as a plain `—` above and the orange value below. That is the whole point of
+keeping both sides, and it is why dropping the `已变更` column is safe — the
+difference is carried by the shape and colour of the row instead of a tag.
 
-### Labels
+### Colour
 
-Per-row labels were rejected: `转发到上游` repeated on every changed row
-competes with long values in a 560px drawer. Instead one muted legend line
-sits at the top of each panel body — `上：客户端发送 · 下：转发到上游` and
-`上：上游返回 · 下：返回客户端` — composed from the existing
-`beforeLabel`/`afterLabel` props through a new template key.
-`HeaderDirection` keeps its current props.
+Two pieces of chrome were considered and dropped: a legend line
+(`上：客户端发送 · 下：转发到上游`) and a `↓` prefix on the second line. Both
+re-state what the reader already knows once the panel is titled `请求头`, and
+both compete with long header values in a 560px drawer. The second line is
+instead drawn with `Typography.Text type="warning"` — antd's warning token,
+orange under both the default and dark algorithms the app runs — so a changed
+row reads as "the first value was replaced by this one" with no caption.
+
+`HeaderDirection` keeps its `beforeLabel`/`afterLabel` props and carries them
+on the two lines as `title` tooltips, so the direction stays recoverable on
+hover without costing space.
 
 ### Panels
 
@@ -115,11 +122,12 @@ The `Collapse` default means a collapsed panel's body is absent from
 seen. `HeaderDirection` becomes an exported component and is rendered
 directly for:
 
-- identical sides → one line, no `↓`;
-- differing values → both values present, `↓` once;
+- identical sides → one line, no warning styling;
+- differing values → both values present, the second under the warning class;
 - injected key → `—` above the value;
 - stripped key → value above `—`;
-- single-map capture → flat list, no legend;
+- each line carries `客户端发送` / `转发到上游` as a `title` tooltip;
+- single-map capture → flat list, no second line;
 - `truncated` → the `已截断` tag.
 
 `RequestDetail` tests then cover only the collapsed surface: the panel titles
@@ -129,8 +137,8 @@ rewritten along that split, and `已变更` assertions are dropped.
 
 ## Left to the builder
 
-- The exact muted styling for `↓` and `—` (secondary text colour, small
-  size), matching the drawer's existing secondary text.
+- Whether the warning line keeps the `code` monospace treatment; keeping it
+  is the default so the two lines stay aligned.
 - Whether the count in the title is the union of both maps or the number of
   rendered rows — they are the same number today, so pick the union and say
   so in a comment if it is not obvious.
