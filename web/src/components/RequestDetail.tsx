@@ -39,14 +39,16 @@ function Preview({ label, text, truncated }: { label: string; text?: string; tru
 }
 
 /**
- * One header direction (request or response) from a capture. When both sides
- * are present they render as a pair over the sorted union of keys, with a
- * marker on rows whose values differ (including one-sided keys, whose missing
- * side shows a dash). With only one side populated the headers render as a
- * flat list without pair labels or markers, which keeps older captures (one
- * map only) readable. A direction with neither map is hidden.
+ * One header direction (request or response) from a capture. Both sides are
+ * rendered over the sorted union of keys as a single value column: a row whose
+ * two sides agree costs one line, and a row that differs stacks the before
+ * value above the after value, the second painted with the warning colour.
+ * A missing side prints a dash instead of disappearing, so an injected or
+ * stripped header reads as a change. With only one side populated the headers
+ * render as a flat list, which keeps older captures (one map only) readable.
+ * A direction with neither map, or with no keys at all, is hidden.
  */
-function HeaderDirection({
+export function HeaderDirection({
   title,
   beforeLabel,
   afterLabel,
@@ -61,16 +63,19 @@ function HeaderDirection({
   after?: Record<string, string>;
   truncated?: boolean;
 }) {
-  const hasBefore = !!before && Object.keys(before).length > 0;
-  const hasAfter = !!after && Object.keys(after).length > 0;
+  const hasBefore = before !== undefined;
+  const hasAfter = after !== undefined;
   if (!hasBefore && !hasAfter) return null;
+
+  const keys = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
+  if (keys.length === 0) return null;
 
   const byKey = (a: [string, string], b: [string, string]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
   const heading = (
     <Space size={6} style={{ marginBottom: 4 }}>
       <Typography.Text strong>{title}</Typography.Text>
-      {truncated ? <Tag color="volcano">{t('已截断')}</Tag> : null}
+      {truncated ? <TruncatedHint /> : null}
     </Space>
   );
 
@@ -92,11 +97,17 @@ function HeaderDirection({
     );
   }
 
-  const rows = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]))
-    .sort()
-    .map((name) => ({ name, before: before?.[name], after: after?.[name] }));
-  const cell = (value?: string) =>
-    value === undefined ? '—' : <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>;
+  const rows = keys.sort().map((name) => ({ name, before: before?.[name], after: after?.[name] }));
+  const line = (value: string | undefined, label: string, warn: boolean) => (
+    <div title={label}>
+      <Typography.Text
+        code
+        style={{ wordBreak: 'break-all', ...(warn ? { color: 'var(--gw-warning)' } : null) }}
+      >
+        {value ?? '—'}
+      </Typography.Text>
+    </div>
+  );
   return (
     <>
       {heading}
@@ -104,7 +115,6 @@ function HeaderDirection({
         size="small"
         bordered
         pagination={false}
-        scroll={{ x: true }}
         rowKey="name"
         style={{ marginBottom: 12 }}
         dataSource={rows}
@@ -113,15 +123,22 @@ function HeaderDirection({
             title: '',
             dataIndex: 'name',
             key: 'name',
-            render: (value: string) => <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>,
+            render: (value: string) => (
+              <Typography.Text code style={{ wordBreak: 'break-all' }}>{value}</Typography.Text>
+            ),
           },
-          { title: beforeLabel, dataIndex: 'before', key: 'before', render: cell },
-          { title: afterLabel, dataIndex: 'after', key: 'after', render: cell },
           {
             title: '',
-            key: 'changed',
+            key: 'value',
             render: (_: unknown, row: (typeof rows)[number]) =>
-              row.before !== row.after ? <Tag color="warning">{t('已变更')}</Tag> : null,
+              row.before === row.after
+                ? line(row.after, afterLabel, false)
+                : (
+                    <>
+                      {line(row.before, beforeLabel, false)}
+                      {line(row.after, afterLabel, true)}
+                    </>
+                  ),
           },
         ]}
       />

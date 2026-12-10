@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { RequestRow } from '../api/types';
 import { setActiveLang } from '../i18n';
-import { RequestDetail } from './RequestDetail';
+import { HeaderDirection, RequestDetail } from './RequestDetail';
 
 setActiveLang('zh-CN');
 
@@ -149,7 +149,7 @@ describe('RequestDetail', () => {
 });
 
 describe('RequestDetail header pairs', () => {
-  it('renders request and response header pairs with a diff marker for changed keys', () => {
+  it('renders request and response values for every key', () => {
     const html = renderToStaticMarkup(
       <RequestDetail
         request={{
@@ -197,10 +197,6 @@ describe('RequestDetail header pairs', () => {
     expect(html).toContain('same-value');
     expect(html).toContain('upstream-value');
     expect(html).toContain('delivered-value');
-
-    // Markers: x-changed, the two one-sided request keys, and x-resp-changed.
-    // The unchanged keys (x-same, x-resp-same) carry none.
-    expect(html.split('已变更').length - 1).toBe(4);
 
     // A key present on one side only shows a dash in the opposite cell.
     expect(html.slice(html.indexOf('x-only-client'), html.indexOf('x-only-forwarded'))).toContain('—');
@@ -335,5 +331,60 @@ describe('RequestDetail subagent marker', () => {
   it('omits the marker row for a lead request', () => {
     const html = renderToStaticMarkup(<RequestDetail request={{ ...base, subagent: false }} />);
     expect(html).not.toContain('标记来源');
+  });
+});
+
+const dir = (before: Record<string, string>, after: Record<string, string>) =>
+  renderToStaticMarkup(
+    <HeaderDirection title="请求头" beforeLabel="客户端发送" afterLabel="转发到上游" before={before} after={after} />,
+  );
+
+describe('HeaderDirection', () => {
+  it('draws a repeated header once, with no second line', () => {
+    const html = dir({ 'x-same': 'same-value' }, { 'x-same': 'same-value' });
+    expect(html.split('same-value').length - 1).toBe(1);
+    expect(html).not.toContain('color:var(--gw-warning)');
+  });
+
+  it('stacks both values when they differ, the second one painted', () => {
+    const html = dir({ 'x-c': 'client-value' }, { 'x-c': 'forwarded-value' });
+    expect(html.split('client-value').length - 1).toBe(1);
+    expect(html.split('forwarded-value').length - 1).toBe(1);
+    expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
+  });
+
+  it('shows a dash above an injected header', () => {
+    const html = dir({}, { 'x-api-key': 'sk-injected' });
+    expect(html.split('—').length - 1).toBe(1);
+    expect(html.split('sk-injected').length - 1).toBe(1);
+    expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
+  });
+
+  it('shows a dash below a stripped header', () => {
+    const html = dir({ 'accept-encoding': 'gzip, br' }, {});
+    expect(html.split('gzip, br').length - 1).toBe(1);
+    expect(html.split('—').length - 1).toBe(1);
+    expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
+  });
+
+  it('treats an empty value as present rather than missing', () => {
+    const html = dir({ 'x-empty': '' }, { 'x-empty': 'filled' });
+    expect(html.split('—').length - 1).toBe(0);
+    expect(html.split('color:var(--gw-warning)').length - 1).toBe(1);
+  });
+
+  it('keeps keys that differ only in case as separate rows', () => {
+    const html = dir({ Accept: 'a' }, { accept: 'b' });
+    expect(html).toContain('Accept');
+    expect(html).toContain('accept');
+    expect(html.split('color:var(--gw-warning)').length - 1).toBe(2);
+  });
+
+  it('renders a single populated map flat, without a second line', () => {
+    const html = renderToStaticMarkup(
+      <HeaderDirection title="请求头" beforeLabel="客户端发送" afterLabel="转发到上游" before={{ 'x-single': 'single-value' }} />,
+    );
+    expect(html.split('single-value').length - 1).toBe(1);
+    expect(html).not.toContain('color:var(--gw-warning)');
   });
 });
