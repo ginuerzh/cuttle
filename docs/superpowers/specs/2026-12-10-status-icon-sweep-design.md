@@ -80,7 +80,7 @@ the right grey in both themes.
 | `success` | `#16a34a` | `#4ade80` |
 | `muted` | `--gw-text-muted` | `--gw-text-muted` |
 
-`HintBadge` takes `tone?: 'warning' | 'danger' | 'info' | 'success' | 'muted'`,
+`HintBadge` takes `tone?: 'warning' | 'danger' | 'info' | 'success' | 'muted'` and optional `style?: CSSProperties`,
 defaulting to `warning` so the three existing `已截断` sites keep today's colour
 without being touched.
 
@@ -119,9 +119,10 @@ contract so no call site writes it by hand:
 IconAction({ label, icon, ...buttonProps })
 ```
 
-It renders an antd `Button` with `type="text"`, the icon, `aria-label={label}`, and
-wrapped in a `Tooltip title={label}`. `disabled`, `loading`, `danger`, `onClick` and
-`size` pass through. `danger` sets `type="text"` plus `danger`, keeping destructive
+It uses `forwardRef` to attach the ref to the underlying antd `Button` (so wrapping it
+in `Popconfirm` works cleanly in React 18), renders `type="text"` by default, the icon,
+`aria-label={label}`, and wraps it in `Tooltip title={label}`. `type`, `block`,
+`disabled`, `loading`, `danger`, `onClick`, `size`, and `style` pass through. `danger` sets `type="text"` plus `danger`, keeping destructive
 actions visually distinct.
 
 ### What converts
@@ -137,7 +138,7 @@ needs no change — the string appears there twice without being a badge.
 
 Actions, by verb — `删除`, `编辑`, `添加` (including `添加网关密钥`, `添加路由绑定`,
 `添加 key`, `删除绑定`), `刷新`, `复制`, `清除`, `清除筛选`, `清除缩放`, `断开`,
-`轮换`, `重命名`, `测试`, `开始捕获`, `退出`, `上移`/`下移` where they are still text, and
+`轮换`, `测试`, `开始捕获`, `退出`, `上移`/`下移` where they are still text or arrows without labels, and
 the `清除` link in the notification popover. Where the button already carries an icon,
 it keeps it and gains the `aria-label`/tooltip contract.
 
@@ -145,6 +146,8 @@ it keeps it and gains the `aria-label`/tooltip contract.
 
 - `保存`, `确定`, `取消`, `关闭`, `登录` — form and dialog commits, where the word is the
   affordance.
+- `重命名`, `模型`, `会话`, `捕获`, `重置统计` — domain/navigation actions whose meaning is
+  ambiguous as a bare icon next to generic edit/refresh glyphs.
 - `{count} dead` / `正常` in `Routes.tsx` and the retry count in `Requests.tsx` — numbers.
 - The theme and language dropdown triggers — they display the current value.
 - Data tags: api names, entity kinds (`node`, `entrypoint`), model ids, counts, HTTP
