@@ -38,4 +38,18 @@ describe('HintBadge', () => {
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('<span aria-hidden="true"');
   });
+
+  it('paints the default tone with the warning variable', () => {
+    expect(renderToStaticMarkup(<HintBadge label="x" icon={<span>i</span>} />)).toContain('color:var(--gw-warning)');
+  });
+
+  it('maps each tone to its own variable', () => {
+    const at = (tone: 'warning' | 'danger' | 'info' | 'success' | 'muted') =>
+      renderToStaticMarkup(<HintBadge label="x" icon={<span>i</span>} tone={tone} />);
+    expect(at('danger')).toContain('color:var(--gw-danger)');
+    expect(at('info')).toContain('color:var(--gw-info)');
+    expect(at('success')).toContain('color:var(--gw-success)');
+    expect(at('muted')).toContain('color:var(--gw-text-muted)');
+    expect(at('warning')).toContain('color:var(--gw-warning)');
+  });
 });

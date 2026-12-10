@@ -6,6 +6,9 @@
   --gw-text-muted: #64748b;
   --gw-text-metrics: #075985;
   --gw-warning: #d97706;
+  --gw-danger: #dc2626;
+  --gw-info: #2563eb;
+  --gw-success: #16a34a;
   --gw-node-text-muted: #64748b;
   --gw-login-bg: #f1f5f9;
   --gw-control-border: #cbd5e1;
@@ -28,6 +31,9 @@
   --gw-text-muted: #94a3b8;
   --gw-text-metrics: #7dd3fc;
   --gw-warning: #fbbf24;
+  --gw-danger: #f87171;
+  --gw-info: #60a5fa;
+  --gw-success: #4ade80;
   --gw-node-text-muted: #cbd5e1;
   --gw-login-bg: #0f172a;
   --gw-control-border: #334155;
