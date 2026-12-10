@@ -642,6 +642,59 @@ func TestCapturedFilterMeansBody(t *testing.T) {
 	}
 }
 
+func TestCaptureHasBodyFlipsOnHeaderOnlyReplace(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	if err := s.Insert(ctx, Request{ID: "flip", SID: "flip", TS: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCapture(ctx, "flip", &capture.Capture{
+		RequestOriginal: "in", RequestHeaders: map[string]string{"accept": "application/json"},
+		Reason: "mode:errors", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Get(ctx, "flip")
+	if err != nil || row == nil {
+		t.Fatalf("get after body capture = %+v err=%v", row, err)
+	}
+	if !row.HasCapture || !row.HasBodyCapture {
+		t.Fatalf("after body put hasCapture=%v hasBodyCapture=%v, want true/true", row.HasCapture, row.HasBodyCapture)
+	}
+
+	// Replacing a body capture with a header-only one for the same request
+	// flips has_body off (has_body = excluded.has_body in the upsert).
+	if err := s.PutCapture(ctx, "flip", &capture.Capture{
+		RequestHeaders: map[string]string{"accept": "application/json"},
+		Reason:         "mode:header", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetCapture(ctx, "flip")
+	if err != nil || c == nil {
+		t.Fatalf("get capture after header-only put = %+v err=%v", c, err)
+	}
+	if c.RequestOriginal != "" {
+		t.Fatalf("header-only replace kept body preview: %+v", c)
+	}
+	row, err = s.Get(ctx, "flip")
+	if err != nil || row == nil {
+		t.Fatalf("get after header-only put = %+v err=%v", row, err)
+	}
+	if !row.HasCapture || row.HasBodyCapture {
+		t.Fatalf("after header-only put hasCapture=%v hasBodyCapture=%v, want true/false", row.HasCapture, row.HasBodyCapture)
+	}
+	rows, err := s.Query(ctx, Filter{Captured: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("captured=1 rows = %+v, want none after flip to header-only", rows)
+	}
+}
+
 func TestOldCaptureRowsReadAsNoBody(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stats.sqlite")
 	db, err := sql.Open("sqlite", path)

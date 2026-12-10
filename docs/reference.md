@@ -721,11 +721,13 @@ visible without guessing.
 Every header is captured by default, credentials included: `Authorization`,
 `cookie`, `set-cookie` and API-key headers are not special-cased. The
 forwarded side carries the provider key whenever that header is listed,
-because the gateway injects it into the forwarded request headers. Protecting
-the database is the operator's job. `stats.capture.headerNames` narrows the
-set: empty or absent means every header, while a non-empty list keeps exactly
-those names and nothing else. The four maps together are clipped at a 16 KiB
-budget; a clip appends `headerSnapshot` to `truncatedFields`.
+because the gateway injects it into the forwarded request headers. A
+response map is equally sensitive when an upstream echoes a credential, so
+protect the response-side maps the same way. Protecting the database is the
+operator's job. `stats.capture.headerNames` narrows the set: empty or absent
+means every header, while a non-empty list keeps exactly the listed names
+and nothing else. The four maps together are clipped at a 16 KiB budget; a
+clip appends `headerSnapshot` to `truncatedFields`.
 
 A Claude Code-shaped request produced a four-map snapshot of roughly
 1.5-2 KB, so 10k requests a day over the 24h `capture.retain` default is on

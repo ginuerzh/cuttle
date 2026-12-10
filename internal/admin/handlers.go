@@ -271,6 +271,14 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 				c.Usage.SampleInterval = &v
 			}
 		}
+		// capture.headerNames is tri-state here too, mirroring
+		// PUT /api/stats/capture: an absent field keeps the stored list
+		// instead of silently widening to every header, while an
+		// explicit [] stays a real value meaning every header.
+		if c.Stats.Capture.HeaderNames == nil && dst.Stats.Capture.HeaderNames != nil {
+			v := append([]string(nil), (*dst.Stats.Capture.HeaderNames)...)
+			c.Stats.Capture.HeaderNames = &v
+		}
 		// GET /api/config never returns key values, so an absent list must
 		// preserve them; only an explicit [] clears the set.
 		if c.Gateway.Keys == nil {
