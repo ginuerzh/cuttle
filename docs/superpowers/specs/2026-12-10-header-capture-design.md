@@ -14,24 +14,29 @@ Header snapshots should always be available (unless capture is off), the
 body policy should stay a separate decision, and each snapshot should keep
 both sides of every direction so the difference between "what the client
 sent" and "what the upstream received" is visible without guessing.
+Nothing should be filtered out by default: the interesting header during an
+auth or streaming failure is often a credential or a transport one, and
+cuttle is deployed as a server whose database belongs to the operator.
 
 The maintainer chose the surface: `stats.capture.mode` becomes a ladder
-whose rungs differ only in how bodies are stored, plus an additive
-`stats.capture.headerNames` list for headers outside the built-in set.
+whose rungs differ only in how bodies are stored, and
+`stats.capture.headerNames` narrows the header set when an operator wants
+less than everything.
 
 ## Goals
 
 - `stats.capture.mode` becomes a level: `off < header < errors < sample`.
-  From `header` upward every recorded request gets an allowlisted header
-  snapshot; the rung only decides which bodies are stored.
+  From `header` upward every recorded request gets a header snapshot; the
+  rung only decides which bodies are stored.
 - `header` stores no bodies at all. `errors` stores bodies for failures.
   `sample` stores bodies for a random subset. Headers are stored in all
   three regardless.
 - `off` still creates nothing.
 - The snapshot keeps request headers before and after cuttle/x rewrites,
   and response headers as received and as delivered.
-- `stats.capture.headerNames` adds headers on top of the built-in list.
-  Empty (the default) means the built-in list only.
+- Every header is stored by default, credentials included.
+  `stats.capture.headerNames`, when non-empty, replaces the set with
+  exactly the listed names.
 - On-demand capture rules keep working in every mode: a rule matching a
   request still captures bodies for it, in the same row.
 - The Sessions filter and badge stay meaningful in every mode.
@@ -45,8 +50,8 @@ whose rungs differ only in how bodies are stored, plus an additive
 - No change to how `request_captures` bodies are buffered, truncated or
   hashed, and no change to `Manager.Start`, `Offer` or `Finish`.
 - No new retention knob and no per-row retention.
-- No second allowlist dimension per mode: one list serves every mode and
-  the discarded-attempt rows.
+- No separate header list per mode: one set serves every mode and the
+  discarded-attempt rows.
 
 ## Constraints and current behavior
 
@@ -69,12 +74,13 @@ whose rungs differ only in how bodies are stored, plus an additive
 - `internal/stats/recorder.go:199-212` — the recorder takes the `Capture`
   from `Finish`, fills the header maps and drops an `OnError` capture for a
   request that did not fail. `Record` runs for every recorded request.
-- `internal/stats/headers.go:12-62` — a pure allowlist: 13 exact names plus
-  `anthropic-ratelimit-*` and `x-ratelimit-*`, and `captureHeaders` copies
-  only names where `allowedHeader` is true. **There is no denylist**; a
-  credential header is excluded because it is not on the list, not because
-  it is blocked. `internal/stats/recorder_test.go:386-393` pins that the
-  default list excludes `authorization` and `set-cookie`.
+- `internal/stats/headers.go:12-62` — today's allowlist: 13 exact names
+  plus `anthropic-ratelimit-*` and `x-ratelimit-*`, and `captureHeaders`
+  copies only names where `allowedHeader` is true. It is a pure filter with
+  no denylist: a credential header is excluded because it is not listed.
+  `internal/stats/recorder_test.go:386-393` pins that this default excludes
+  `authorization` and `set-cookie`; **that assertion is inverted by this
+  design, deliberately**, not weakened to make a change pass.
 - `internal/stats/requestcontext.go:49-59` — `clientRequestHeaders`
   prefers `HTTP.OriginalRequest` and falls back to `HTTP.Request`; it is
   the "before" side used today for the one header map that exists.
@@ -96,23 +102,29 @@ whose rungs differ only in how bodies are stored, plus an additive
   load-bearing dependency of the before/after pair, not an accident.
 - `internal/gateway/build.go:637-641` injects the live provider key into
   the forwarded request headers (`Authorization`, `x-api-key`,
-  `x-goog-api-key`, `api-key` per provider type). The forwarded side of the
-  request snapshot therefore **contains a usable credential whenever that
-  header is added to the list**. This is accepted: cuttle is deployed as a
-  server and the database is the operator's responsibility, and the
-  credential headers are exactly what an auth failure needs. They are not
-  on the built-in list, so storing them is always an explicit act.
+  `x-goog-api-key`, `api-key` per provider type). With no filtering, the
+  forwarded side of the snapshot **contains a usable credential**. That is
+  the accepted default: the operator owns the database, and the credential
+  header is often the thing under investigation.
+- The gateway auth handler bounds the request head at 1 MiB, so a client
+  controls how many header bytes it can contribute. An unfiltered snapshot
+  therefore needs its own bound (see "Size bound").
 - Verified on 2026-12-10 against a local fake upstream:
   - a routed request with `mode: sample` stored `requestHeaders.user-agent`
     as the client's `hdr-probe/1.0`, not the upstream User-Agent injected by
     `build.go:651`, which is only possible when `OriginalRequest` is present;
-  - `authorization` (sent as `Bearer sk-...`) and `set-cookie` (returned by
-    the fake upstream) never reached the capture under the built-in list;
   - an **unrouted** request (draft entrypoint, 502, no node, so
     `Manager.Start` was never called) still recorded `uri`, `method`,
     `userAgent` and `clientIp`. Those fields are only readable from
     `ro.HTTP`, so the recorder has the request headers for unrouted rows
-    too.
+    too;
+  - with a Claude Code-shaped request (17 headers, including `cookie`,
+    `x-api-key`, four `anthropic-beta` values and eight `x-stainless-*`
+    headers) the forwarded set serialized to **613 bytes** and the whole
+    four-map snapshot lands around 1.5-2 KB, against 200 bytes for the
+    13-name allowlist. The same run showed `accept-encoding` present on the
+    client side and absent from the forwarded side, which is exactly the
+    before/after difference this feature exists to show.
 - `web/src/pages/Requests.tsx:333` renders the "仅捕获" filter (`captured=1`)
   and `:389` the "已捕获" tag from `hasCapture`; `web/src/components/
   RequestDetail.tsx:174-196` already renders request and response header
@@ -134,13 +146,14 @@ diagnostics away from the capture view that already renders them.
 (after the maintainer asked whether `header` would still capture error
 bodies — it would not, and a manual rule is no substitute for a standing
 policy). The rungs differ only in the body policy, which is what an
-operator actually wants to choose. Existing modes keep their meaning and
-gain headers they did not have.
+operator actually wants to choose.
 
 Alternatives dropped: a separate `request_headers` table (one more table,
-cleanup path and write for nothing), and two independent switches
-`mode` + `headers` (rejected because the maintainer wanted the single
-existing knob).
+cleanup path and write for nothing); two independent switches `mode` +
+`headers` (rejected because the maintainer wanted the single existing
+knob); and keeping an allowlist as the default (rejected because the
+credential and transport headers are frequently the ones under
+investigation).
 
 ## Design
 
@@ -205,38 +218,43 @@ and their JSON names so nothing that reads them breaks:
 | `responseHeadersOriginal` (new) | `ro.HTTP.OriginalResponse.Header` | upstream → cuttle (before) |
 | `responseHeaders` | `ro.HTTP.Response.Header` | cuttle → client (after) |
 
-All four go through `captureHeaders`, so the list and its semantics apply
-to every side. The response pair is stored even though only the request
-pair was asked for: the code path is identical, `OriginalResponse` is
-populated whenever a node ran, and "which headers did cuttle change" is the
-same question in both directions.
+All four go through one collector so the set and the bound apply to every
+side. The response pair is stored even though only the request pair was
+asked for: the code path is identical, `OriginalResponse` is populated
+whenever a node ran, and "which headers did cuttle change" is the same
+question in both directions.
 
-### The header list
+### The header set
 
-`captureHeaders` keeps its allowlist shape — no denylist is introduced, so
-a name is stored if and only if it is listed. Two sources feed the list:
+`captureHeaders` keeps its filter shape and gains a `names` argument:
 
-- the built-in names (today's 13 plus `accept-encoding`, `accept` and
-  `anthropic-beta`: the first is the header behind the zstd/SSE incident
-  recorded in project memory, and both change upstream behavior);
-- `stats.capture.headerNames`, trimmed and lower-cased, added on top.
-  Empty (the default) means built-in only. Names are additive, never
-  replacing, so an operator cannot lose `content-type` by configuring one
-  custom header.
+- `stats.capture.headerNames` empty (the default, and the absent case) →
+  every header from the response map is copied.
+- non-empty → only the listed names, trimmed and lower-cased. Listing one
+  name is therefore a deliberate narrowing, not an addition; empty cannot
+  mean "the built-in list" any more, because that would make the default
+  narrower than the explicit case.
 
-Credential headers are absent from the built-in list but can be added:
-`authorization` and `x-api-key` on the forwarded side carry the provider
-key (`build.go:637-641`) and `cookie`/`set-cookie` carry client state. That
-is a deliberate, explicit opt-in — cuttle is a server, the database belongs
-to the operator, and an auth failure is often exactly what needs
-inspecting. `docs/reference.md` must say so plainly instead of promising
-that credentials are never stored, and `AGENTS.md` must drop "Never capture
-headers" in favour of "the built-in list excludes credentials; adding one
-is an explicit operator decision".
+`internal/stats/headers.go`'s built-in `headerExact`/`headerPrefixes` maps
+are removed from the decision path: they no longer describe a default.
+`docs/reference.md` keeps the old list only as a suggested narrowing
+example. This also retires the special-case comment about the three
+subagent markers, which are now captured like everything else.
 
-The list is shared by every mode and by the discarded-attempt rows
-(`recorder.go:87`); a per-mode list would make the same request show
+The set is shared by every mode and by the discarded-attempt rows
+(`recorder.go:87`); a per-mode set would make the same request show
 different headers depending on policy.
+
+### Size bound
+
+An unfiltered set is client-controlled: the auth handler accepts a head of
+up to 1 MiB, so one request can contribute a megabyte of headers, and the
+ladder writes a row for every request. The snapshot is therefore bounded:
+the four maps together are clipped at a fixed budget (16 KiB is the
+proposed default; it is one constant, not a config field), and a clipped
+snapshot records `headerSnapshotTruncated` in `Capture.TruncatedFields`
+alongside the existing body-preview truncation. Headers are dropped in
+sorted name order so the clip is deterministic.
 
 ### Nil and empty handling
 
@@ -281,17 +299,17 @@ introduce a second retirement clock, the data-plane apply path
 and the capture retention on every load and reload) warns once per apply
 when `capture.retain > retainRequests`, because a snapshot outliving its
 request row is unreachable; `docs/reference.md` tells an operator to match
-the two. The two header maps measured 200 bytes of JSON for a typical chat
-request (64 request, 136 response), so a row is a few hundred bytes with
-SQLite overhead: a week of 10k requests a day is tens of megabytes, not
-gigabytes.
+the two and gives the measured cost: a Claude Code-shaped request produced
+a four-map snapshot of roughly 1.5-2 KB, so 10k requests a day over the
+24h default is on the order of 20 MB, and a week is on the order of 150 MB.
 
 ### Console
 
 - Settings: the mode select gains `header`, every option gets a one-line
   description of what it stores, the section heading stops calling this
   feature "错误捕获" since `header` has nothing to do with errors, and a new
-  field edits `capture.headerNames`.
+  field edits `capture.headerNames` with a hint that empty stores every
+  header.
 - Sessions: the filter label becomes "仅捕获正文" and the tag becomes
   "已捕获正文"; both read `hasBodyCapture`.
 - Request detail: the existing header sections become side-by-side pairs
@@ -307,11 +325,13 @@ gigabytes.
 - `internal/stats`: a `header`-mode routed request persists a header-only
   row; a successful request in `errors` mode keeps its headers and loses
   its bodies; an **unrouted** 502 gets a snapshot; a dial failure keeps the
-  request side and drops the response side; the default list still excludes
-  `authorization` and `set-cookie`; adding `authorization` to
-  `headerNames` stores it; a rule produces one row with both bodies and
-  headers; `has_body` distinguishes the two kinds of row and `captured=1`
-  returns only body rows.
+  request side and drops the response side; the default set stores
+  `authorization` and `set-cookie` (**replacing the old assertion** in
+  `recorder_test.go:386-393`, which pinned the opposite); a non-empty
+  `headerNames` stores only those names; the 16 KiB budget clips and marks
+  `TruncatedFields`; a rule produces one row with both bodies and headers;
+  `has_body` distinguishes the two kinds of row and `captured=1` returns
+  only body rows.
 - `internal/config`: the four modes validate, `header` included, an unknown
   mode still fails, `headerNames` is trimmed and lower-cased and rejects
   empty/control characters, and the `capture.retain > retainRequests`
@@ -329,6 +349,5 @@ gigabytes.
   data, so a one-shot `UPDATE` on open is acceptable; leaving old rows at
   `0` only loses the badge for captures made before the upgrade.
 - Exact labels and layout of the before/after header pairs in the drawer.
-- Whether `headerNames` should also accept a prefix form (for example
-  `x-corp-*`); the built-in list has two prefixes, and a plain name list
-  may be enough for operators.
+- The exact snapshot budget constant, and whether a clipped snapshot should
+  list the dropped names or only set a flag.
