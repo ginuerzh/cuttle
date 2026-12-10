@@ -18,4 +18,10 @@ describe('IconAction', () => {
     const primary = renderToStaticMarkup(<IconAction label="添加" icon={<PlusOutlined />} type="primary" />);
     expect(primary).toContain('ant-btn-primary');
   });
+
+  it('wraps a disabled button so its tooltip still has a hover target', () => {
+    const off = renderToStaticMarkup(<IconAction label="清除" icon={<PlusOutlined />} disabled />);
+    // antd suppresses pointer events on a disabled button, so the wrapper must carry the hover.
+    expect(off).toMatch(/<span[^>]*><button/);
+  });
 });

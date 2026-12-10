@@ -9,10 +9,14 @@ export interface IconActionProps extends Omit<ButtonProps, 'icon' | 'aria-label'
 /** An icon-only action button that keeps its localized string on tooltip and aria-label. */
 export const IconAction = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconActionProps>(
   function IconAction({ label, icon, type = 'text', ...rest }, ref) {
-    return (
-      <Tooltip title={label}>
-        <Button ref={ref} {...rest} type={type} icon={icon} aria-label={label} />
-      </Tooltip>
+    const button = <Button ref={ref} {...rest} type={type} icon={icon} aria-label={label} />;
+    // antd suppresses pointer events on a disabled button, which takes the
+    // tooltip with it — the wrapper keeps a hover target alive.
+    const trigger = rest.disabled ? (
+      <span style={{ display: 'inline-flex' }}>{button}</span>
+    ) : (
+      button
     );
+    return <Tooltip title={label}>{trigger}</Tooltip>;
   },
 );
