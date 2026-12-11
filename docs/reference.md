@@ -1212,8 +1212,15 @@ verdict is in-memory, rebuilt by the probe run that follows a reload, and
 separate from `GET /api/routes/health`, which still reports node markers.
 
 `GET /api/requests` accepts `errors=1`, `captured=1`, `errorClass=<class>`,
-`provider=<id>`, `route=<id>`, `node=<id>`, `entrypoint=<id>`, `subagent=1|0`
-and `key=<id>` (exact gateway key id). Request rows store ids and add resolved
+`provider=<id>`, `route=<id>`, `node=<id>`, `entrypoint=<id>`, `subagent=1|0`,
+`truncated=1|0`, `finish=<reason>`, `early=1` and `key=<id>` (exact gateway key
+id). `finish` matches the terminal reason exactly (`stop`, `tool_calls`,
+`length`, `content_filter`); `truncated=1` selects streams the recorder flagged
+as ending without a terminal marker; `early=1` is the documented heuristic for a
+subagent turn that stopped early: `subagent=1` with `status=200`, no error,
+`finish=stop` and at most 200 output tokens — long enough for "checking the
+handler next", too short for a report. It is a heuristic, not a verdict; combine
+it with the exact filters when it matters. Request rows store ids and add resolved
 `providerName`/`nodeName`/`routeName`/`gatewayKeyName` labels (the current config
 wins over the last stored label; an unknown entity falls back to its id); the
 Sessions list and detail show those names. Request detail includes an optional

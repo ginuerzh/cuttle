@@ -71,6 +71,11 @@ type Request struct {
 	Attempts []Attempt `json:"attempts,omitempty"`
 }
 
+// earlyFinishMaxTokens bounds the output of a turn that ends on a text-only
+// stop and looks like it narrated its next step instead of taking it. The
+// observed narration endings run 40-120 tokens; a real final report does not.
+const earlyFinishMaxTokens = 200
+
 // Filter selects requests. Provider, Route, Node and GatewayKey are entity ids:
 // a row stores ids, never display names.
 type Filter struct {
@@ -94,6 +99,16 @@ type Filter struct {
 	Captured            bool
 	ErrorClass          string
 	Subagent            *bool
+	// Finish selects one terminal reason exactly.
+	Finish string
+	// Truncated selects rows the recorder flagged as a stream that ended
+	// without a terminal marker.
+	Truncated *bool
+	// EarlyFinish selects likely early endings: a subagent turn that reported
+	// success on a short, text-only stop. It is a heuristic (see
+	// earlyFinishMaxTokens) and documented as such; the exact filters stay
+	// available for anyone who wants to tighten it.
+	EarlyFinish         bool
 	Limit               int
 	Offset              int
 }
@@ -1512,6 +1527,18 @@ func (f Filter) where() (string, []any) {
 	if f.Status > 0 {
 		conds = append(conds, "status = ?")
 		args = append(args, f.Status)
+	}
+	if f.Finish != "" {
+		conds = append(conds, "finish_reason = ?")
+		args = append(args, f.Finish)
+	}
+	if f.Truncated != nil {
+		conds = append(conds, "truncated = ?")
+		args = append(args, boolInt(*f.Truncated))
+	}
+	if f.EarlyFinish {
+		conds = append(conds, "subagent = 1 AND status = 200 AND error = '' AND finish_reason = 'stop' AND output_tokens <= ?")
+		args = append(args, earlyFinishMaxTokens)
 	}
 	if len(conds) == 0 {
 		return "", nil

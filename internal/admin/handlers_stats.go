@@ -51,6 +51,12 @@ func (s *Server) requestFilter(r *http.Request) (f stats.Filter, ok bool) {
 	// The subagent filter is tri-state: absent means either, "1" and "0" select
 	// one class. Anything else is rejected by the caller.
 	f.Subagent = parseSubagent(q.Get("subagent"))
+	// Same tri-state for truncated, plus the two finish filters. "finish" is an
+	// exact terminal reason; "early" is the documented heuristic for a subagent
+	// turn that stopped on a short, text-only message.
+	f.Finish = q.Get("finish")
+	f.Truncated = parseSubagent(q.Get("truncated"))
+	f.EarlyFinish = q.Get("early") == "1"
 	// The entrypoint filter is a client-model match, so it resolves the id
 	// against the entrypoint list instead of a stored column. Specificity is
 	// precedence (exact > prefix > catchall — see config.OrderEntrypoints),
@@ -86,6 +92,22 @@ func (s *Server) requestFilter(r *http.Request) (f stats.Filter, ok bool) {
 	return f, true
 }
 
+// validateRequestFilters rejects values the list and series endpoints do not
+// understand instead of silently ignoring them. The subagent filter already
+// worked that way; truncated and early follow it.
+func validateRequestFilters(r *http.Request) string {
+	if !validSubagentValue(r.URL.Query().Get("subagent")) {
+		return "invalid subagent filter"
+	}
+	if !validSubagentValue(r.URL.Query().Get("truncated")) {
+		return "invalid truncated filter"
+	}
+	if v := r.URL.Query().Get("early"); v != "" && v != "1" {
+		return "invalid early filter"
+	}
+	return ""
+}
+
 // validSubagentValue reports whether ?subagent= carries an accepted value.
 // Absent means "either class"; "1" and "0" select one; anything else is a
 // client error rather than a silently ignored filter.
@@ -111,8 +133,8 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "stats disabled")
 		return
 	}
-	if !validSubagentValue(r.URL.Query().Get("subagent")) {
-		writeError(w, http.StatusBadRequest, "invalid subagent filter")
+	if msg := validateRequestFilters(r); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 	f, ok := s.requestFilter(r)
@@ -179,8 +201,8 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !validSubagentValue(r.URL.Query().Get("subagent")) {
-		writeError(w, http.StatusBadRequest, "invalid subagent filter")
+	if msg := validateRequestFilters(r); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
 	f, ok := s.requestFilter(r)

@@ -187,3 +187,60 @@ func TestRequestDetailCarriesSubagentClass(t *testing.T) {
 		t.Fatalf("list payload leaks the class: %s", raw)
 	}
 }
+
+// The finish filters make the post-fix signal reachable: one exact terminal
+// reason, the recorder's truncation flag, and the documented heuristic for a
+// subagent turn that stopped on a short text-only message.
+func TestRequestsFinishFilters(t *testing.T) {
+	_, rel, _, ts := newTestAdmin(t)
+	client, _ := login(t, ts.URL)
+
+	base := time.Now().Add(-time.Hour)
+	for _, row := range []stats.Request{
+		{ID: "capped", TS: base, Provider: "p_0000000001", Model: "m", Status: 200, Stream: true, Subagent: true, FinishReason: "length", OutputTokens: 64000},
+		{ID: "narrated", TS: base.Add(time.Minute), Provider: "p_0000000001", Model: "m", Status: 200, Stream: true, Subagent: true, FinishReason: "stop", OutputTokens: 60},
+		{ID: "reported", TS: base.Add(2 * time.Minute), Provider: "p_0000000001", Model: "m", Status: 200, Stream: true, Subagent: true, FinishReason: "stop", OutputTokens: 3000},
+		{ID: "cut", TS: base.Add(3 * time.Minute), Provider: "p_0000000001", Model: "m", Status: 200, Stream: true, Subagent: true, Truncated: true, OutputTokens: 400},
+		{ID: "lead", TS: base.Add(4 * time.Minute), Provider: "p_0000000001", Model: "m", Status: 200, Stream: true, FinishReason: "stop", OutputTokens: 40},
+	} {
+		if err := rel.store.Insert(context.Background(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := func(query string) []string {
+		resp := doJSON(t, client, http.MethodGet, ts.URL+"/api/requests"+query, "", "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s status = %d", query, resp.StatusCode)
+		}
+		var rows []stats.Request
+		if err := jsonDecode(resp.Body, &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, row.ID)
+		}
+		return out
+	}
+
+	if got := ids("?finish=length"); len(got) != 1 || got[0] != "capped" {
+		t.Fatalf("finish=length rows = %v, want [capped]", got)
+	}
+	if got := ids("?truncated=1"); len(got) != 1 || got[0] != "cut" {
+		t.Fatalf("truncated=1 rows = %v, want [cut]", got)
+	}
+	if got := ids("?truncated=0"); len(got) != 4 {
+		t.Fatalf("truncated=0 rows = %v, want the other four", got)
+	}
+	if got := ids("?early=1"); len(got) != 1 || got[0] != "narrated" {
+		t.Fatalf("early=1 rows = %v, want [narrated]", got)
+	}
+
+	for _, query := range []string{"?truncated=maybe", "?early=yes"} {
+		resp := doJSON(t, client, http.MethodGet, ts.URL+"/api/requests"+query, "", "")
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s status = %d, want 400", query, resp.StatusCode)
+		}
+	}
+}
