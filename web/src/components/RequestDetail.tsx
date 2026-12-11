@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { CopyOutlined } from '@ant-design/icons';
-import { Collapse, Descriptions, Drawer, Space, Table, Tag, Typography, message } from 'antd';
+import { Collapse, Descriptions, Drawer, Segmented, Space, Table, Tag, Tree, Typography, message } from 'antd';
+import type { DataNode } from 'antd/es/tree';
 import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
 import { formatCount } from '../format';
+import { initialExpandedKeys, lookupPathValue, parsePreview, toTreeData } from '../jsonTree';
 import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
@@ -12,30 +14,98 @@ import { useIsMobile } from './useIsMobile';
 import { IconAction } from './IconAction';
 import { StatusHint, TruncatedHint } from './statusIcons';
 
-function Preview({ label, text, truncated }: { label: string; text?: string; truncated?: boolean }) {
+type PreviewMode = 'raw' | 'tree';
+
+const STRING_PREVIEW_LENGTH = 80;
+
+const previewBox = {
+  maxHeight: 220,
+  overflow: 'auto' as const,
+  background: 'var(--gw-surface)',
+  border: '1px solid var(--gw-border)',
+  borderRadius: 6,
+  fontSize: 12,
+};
+
+function nodeTitle(node: DataNode, value: unknown): React.ReactNode {
+  // DataNode.title is a ReactNode in antd's types, but jsonTree only ever
+  // emits strings; a function title (not produced here) has no text to wrap.
+  if (typeof node.title === 'function') return null;
+  const path = String(node.key);
+  if (path !== 'root' && !path.startsWith('$')) return node.title;
+  // The `root` key wraps the whole value; child keys are escaped paths.
+  const full = lookupPathValue(value, path === 'root' ? '$' : path);
+  if (typeof full !== 'string' || full.length <= STRING_PREVIEW_LENGTH) return node.title;
+  return <span title={full}>{node.title as string}</span>;
+}
+
+function Preview({
+  label,
+  text,
+  truncated,
+  isSSE,
+}: {
+  label: string;
+  text?: string;
+  truncated?: boolean;
+  isSSE?: boolean;
+}) {
+  const [mode, setMode] = useState<PreviewMode>('tree');
   if (!text) return null;
+  const parsed = parsePreview(text, !!isSSE);
+  const parseable = parsed !== undefined;
+  const effectiveMode = parseable ? mode : 'raw';
+
+  const rawBody = (
+    <pre
+      style={{
+        margin: '4px 0 0',
+        padding: 8,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+        ...previewBox,
+      }}
+    >
+      {text}
+    </pre>
+  );
+
   return (
     <div style={{ marginBottom: 12 }}>
       <Space size={8}>
         <Typography.Text strong>{label}</Typography.Text>
         {truncated ? <TruncatedHint /> : null}
+        {parseable ? (
+          <Segmented
+            size="small"
+            value={mode}
+            onChange={(v) => setMode(v as PreviewMode)}
+            options={[
+              { value: 'raw', label: t('原文') },
+              { value: 'tree', label: t('结构') },
+            ]}
+          />
+        ) : null}
       </Space>
-      <pre
-        style={{
-          margin: '4px 0 0',
-          padding: 8,
-          maxHeight: 220,
-          overflow: 'auto',
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-all',
-          background: 'var(--gw-surface)',
-          border: '1px solid var(--gw-border)',
-          borderRadius: 6,
-          fontSize: 12,
-        }}
-      >
-        {text}
-      </pre>
+      {effectiveMode === 'tree' && parsed !== undefined ? (
+        <div
+          style={{
+            margin: '4px 0 0',
+            padding: 8,
+            ...previewBox,
+          }}
+        >
+          <Tree
+            showLine={false}
+            blockNode
+            treeData={toTreeData(parsed)}
+            defaultExpandedKeys={initialExpandedKeys(parsed)}
+            titleRender={(node) => nodeTitle(node, parsed)}
+          />
+        </div>
+      ) : (
+        rawBody
+      )}
     </div>
   );
 }
@@ -313,14 +383,14 @@ export function RequestDetail({ request }: { request: RequestRow }) {
           ) : null}
           {hasPreview ? (
             <>
-              <Preview label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />
-              <Preview label={t('改写后请求')} text={cap.requestRewritten} truncated={isTruncated(cap, 'requestRewritten')} />
-              <Preview label={t('原始响应')} text={cap.responseOriginal} truncated={isTruncated(cap, 'responseOriginal')} />
-              <Preview label={t('改写后响应')} text={cap.responseRewritten} truncated={isTruncated(cap, 'responseRewritten')} />
-              <Preview label={t('SSE 首事件（原始）')} text={cap.sseFirstOriginal} truncated={isTruncated(cap, 'sseFirstOriginal')} />
-              <Preview label={t('SSE 首事件（改写后）')} text={cap.sseFirstRewritten} truncated={isTruncated(cap, 'sseFirstRewritten')} />
-              <Preview label={t('SSE 末事件（原始）')} text={cap.sseLastOriginal} truncated={isTruncated(cap, 'sseLastOriginal')} />
-              <Preview label={t('SSE 末事件（改写后）')} text={cap.sseLastRewritten} truncated={isTruncated(cap, 'sseLastRewritten')} />
+              <Preview key={`${request.requestId}:${t('原始请求')}`} label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />
+              <Preview key={`${request.requestId}:${t('改写后请求')}`} label={t('改写后请求')} text={cap.requestRewritten} truncated={isTruncated(cap, 'requestRewritten')} />
+              <Preview key={`${request.requestId}:${t('原始响应')}`} label={t('原始响应')} text={cap.responseOriginal} truncated={isTruncated(cap, 'responseOriginal')} />
+              <Preview key={`${request.requestId}:${t('改写后响应')}`} label={t('改写后响应')} text={cap.responseRewritten} truncated={isTruncated(cap, 'responseRewritten')} />
+              <Preview key={`${request.requestId}:${t('SSE 首事件（原始）')}`} label={t('SSE 首事件（原始）')} text={cap.sseFirstOriginal} truncated={isTruncated(cap, 'sseFirstOriginal')} isSSE />
+              <Preview key={`${request.requestId}:${t('SSE 首事件（改写后）')}`} label={t('SSE 首事件（改写后）')} text={cap.sseFirstRewritten} truncated={isTruncated(cap, 'sseFirstRewritten')} isSSE />
+              <Preview key={`${request.requestId}:${t('SSE 末事件（原始）')}`} label={t('SSE 末事件（原始）')} text={cap.sseLastOriginal} truncated={isTruncated(cap, 'sseLastOriginal')} isSSE />
+              <Preview key={`${request.requestId}:${t('SSE 末事件（改写后）')}`} label={t('SSE 末事件（改写后）')} text={cap.sseLastRewritten} truncated={isTruncated(cap, 'sseLastRewritten')} isSSE />
             </>
           ) : (
             <Typography.Text type="secondary">{t('预览为空')}</Typography.Text>

@@ -2,6 +2,48 @@ import type { DataNode } from 'antd/es/tree';
 
 const STRING_PREVIEW_LENGTH = 80;
 
+/** Escapes path metacharacters in an object key so node keys stay unambiguous. */
+function escapeKey(key: string): string {
+  return key.replace(/\\/g, '\\\\').replace(/\./g, '\\.').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+}
+
+export function lookupPathValue(value: unknown, path: string): unknown {
+  let rest = path === 'root' ? '$' : path;
+  if (!rest.startsWith('$')) return undefined;
+  rest = rest.slice(1);
+  let current: unknown = value;
+  let i = 0;
+  while (i < rest.length) {
+    if (rest[i] === '.') {
+      i += 1;
+      let key = '';
+      while (i < rest.length && rest[i] !== '.' && rest[i] !== '[') {
+        if (rest[i] === '\\' && i + 1 < rest.length) {
+          key += rest[i + 1];
+          i += 2;
+        } else {
+          key += rest[i];
+          i += 1;
+        }
+      }
+      if (current === null || typeof current !== 'object' || Array.isArray(current)) return undefined;
+      current = (current as Record<string, unknown>)[key];
+    } else if (rest[i] === '[') {
+      const end = rest.indexOf(']', i);
+      if (end === -1) return undefined;
+      const raw = rest.slice(i + 1, end);
+      if (!/^\d+$/.test(raw)) return undefined;
+      if (!Array.isArray(current)) return undefined;
+      current = current[Number(raw)];
+      i = end + 1;
+    } else {
+      return undefined;
+    }
+    if (current === undefined) return undefined;
+  }
+  return current;
+}
+
 /**
  * Parses a captured-body preview into a value. Returns `undefined` only when
  * the text does not parse; a parsed JSON `null` is a valid value.
@@ -76,7 +118,7 @@ function nodeFor(name: string, path: string, value: unknown): DataNode {
     return {
       key: path,
       title: `${name}: {${entries.length}}`,
-      children: entries.map(([key, item]) => nodeFor(key, `${path}.${key}`, item)),
+      children: entries.map(([key, item]) => nodeFor(key, `${path}.${escapeKey(key)}`, item)),
     };
   }
   if (typeof value === 'string') {
@@ -91,8 +133,9 @@ function nodeFor(name: string, path: string, value: unknown): DataNode {
  * Maps a parsed preview value to antd `Tree` data. A non-empty container is
  * wrapped in a synthetic root keyed `root` titled `$`; a scalar, null or
  * empty-container root is a single leaf node keyed `root`. Child keys are
- * full paths (`$.a[0].b`), so a node's value can be recovered by walking the
- * parsed value with the same path.
+ * full paths (`$.a[0].b`); object keys escape `.`, `[`, `]` and `\`, so
+ * `{"a.b":1}` and `{"a":{"b":1}}` stay distinct. Use `lookupPathValue` to
+ * recover a node's value from its key.
  */
 export function toTreeData(value: unknown): DataNode[] {
   if (Array.isArray(value) && value.length > 0) {
@@ -113,7 +156,7 @@ export function toTreeData(value: unknown): DataNode[] {
         {
           key: 'root',
           title: '$',
-          children: entries.map(([key, item]) => nodeFor(key, `$.${key}`, item)),
+          children: entries.map(([key, item]) => nodeFor(key, `$.${escapeKey(key)}`, item)),
         },
       ];
     }
@@ -131,7 +174,7 @@ export function initialExpandedKeys(value: unknown): string[] {
     value.forEach((_, index) => keys.push(`$[${index}]`));
   } else if (value !== null && typeof value === 'object') {
     for (const key of Object.keys(value)) {
-      keys.push(`$.${key}`);
+      keys.push(`$.${escapeKey(key)}`);
     }
   }
   return keys;

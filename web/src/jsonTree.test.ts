@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialExpandedKeys, parsePreview, toTreeData } from './jsonTree';
+import { initialExpandedKeys, lookupPathValue, parsePreview, toTreeData } from './jsonTree';
 import type { DataNode } from 'antd/es/tree';
 
 const leaves = (nodes: DataNode[]): DataNode[] =>
@@ -81,6 +81,35 @@ describe('toTreeData', () => {
     expect(item.key).toBe('$.a[0]');
     expect(item.children?.[0].key).toBe('$.a[0].b');
   });
+
+  it('escapes dotted object keys so flat and nested paths stay distinct', () => {
+    const [root] = toTreeData({ 'a.b': 1, a: { b: 2 } });
+    const flat = root.children?.[0] as DataNode;
+    const nested = root.children?.[1].children?.[0] as DataNode;
+    expect(flat.key).toBe('$.a\\.b');
+    expect(nested.key).toBe('$.a.b');
+  });
+});
+
+describe('lookupPathValue', () => {
+  it('recovers values by path, root included', () => {
+    const value = { a: [{ b: 1 }] };
+    expect(lookupPathValue(value, '$')).toBe(value);
+    expect(lookupPathValue(value, 'root')).toBe(value);
+    expect(lookupPathValue(value, '$.a')).toEqual([{ b: 1 }]);
+    expect(lookupPathValue(value, '$.a[0].b')).toBe(1);
+  });
+
+  it('treats an escaped dot or bracket as part of the key', () => {
+    expect(lookupPathValue({ 'a.b': 1, a: { b: 2 } }, '$.a\\.b')).toBe(1);
+    expect(lookupPathValue({ 'a.b': 1, a: { b: 2 } }, '$.a.b')).toBe(2);
+    expect(lookupPathValue({ 'x[0]': 3 }, '$.x\\[0\\]')).toBe(3);
+  });
+
+  it('returns undefined for missing paths', () => {
+    expect(lookupPathValue({ a: 1 }, '$.a.b')).toBeUndefined();
+    expect(lookupPathValue({ a: 1 }, '$.nope')).toBeUndefined();
+  });
 });
 
 describe('initialExpandedKeys', () => {
@@ -91,6 +120,12 @@ describe('initialExpandedKeys', () => {
     expect(keys).toContain('$.list');
     expect(keys).not.toContain('$.a.b');
     expect(keys).not.toContain('$.list[0]');
+  });
+
+  it('escapes dotted depth-1 keys the same way toTreeData does', () => {
+    const keys = initialExpandedKeys({ 'a.b': 1 });
+    expect(keys).toContain('$.a\\.b');
+    expect(keys).not.toContain('$.a.b');
   });
 
   it('expands a scalar root alone', () => {

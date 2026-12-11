@@ -491,3 +491,72 @@ describe('RequestDetail copy action', () => {
     expect(html).not.toContain('>复制<');
   });
 });
+
+describe('RequestDetail structured previews', () => {
+  const withBody = (text: string) =>
+    renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:errors',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            requestOriginal: text,
+          },
+        }}
+      />,
+    );
+
+  it('shows the raw/structured toggle on a parseable preview', () => {
+    const html = withBody('{"model":"m1","max_tokens":64}');
+    expect(html).toContain('原文');
+    expect(html).toContain('结构');
+  });
+
+  it('renders the tree by default with keys and scalar values', () => {
+    const html = withBody('{"model":"m1","max_tokens":64}');
+    expect(html).toContain('model');
+    expect(html).toContain('m1');
+    expect(html).toContain('max_tokens');
+  });
+
+  it('falls back to raw text with no toggle when the body does not parse', () => {
+    const html = withBody('{"model":"m1","max_to');
+    // renderToStaticMarkup escapes the quotes in the raw <pre> text.
+    expect(html).toContain('{&quot;model&quot;:&quot;m1&quot;,&quot;max_to');
+    expect(html).not.toContain('结构');
+  });
+
+  it('parses SSE payloads instead of showing the framing', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:errors',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 1,
+            sseFirstOriginal: 'event: message\ndata: {"id":"chatcmpl-1","object":"chat.completion.chunk"}\n\n',
+          },
+        }}
+      />,
+    );
+    expect(html).toContain('chatcmpl-1');
+    expect(html).not.toContain('data: {');
+  });
+
+  it('carries the full long string on the leaf tooltip', () => {
+    const long = 'x'.repeat(120);
+    const html = withBody(JSON.stringify({ s: long }));
+    expect(html).toContain(`title="${long}"`);
+  });
+
+  it('keeps a dotted key distinct from the nested path in the tooltip lookup', () => {
+    const long = 'y'.repeat(120);
+    const html = withBody(JSON.stringify({ 'a.b': long, a: { b: 'short' } }));
+    // Exactly one tooltip, on the flat dotted leaf; the nested `a.b` leaf is
+    // short and must not inherit it (unescaped paths collide at `$.a.b`).
+    expect(html.split(`title="${long}"`).length - 1).toBe(1);
+  });
+});

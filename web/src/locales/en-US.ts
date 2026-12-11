@@ -279,6 +279,8 @@ export const enUS: Record<string, string> = {
   'SSE 末事件（改写后）': 'SSE last event (rewritten)',
   '预览为空': 'No preview',
   '无捕获数据': 'No capture data',
+  '原文': 'Raw',
+  '结构': 'Structured',
   '捕获规则': 'Capture rules',
   '路由（留空表示全部）': 'Route (empty = all)',
   '客户端模型 glob（留空表示全部）': 'Client model glob (empty = all)',
