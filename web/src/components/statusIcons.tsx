@@ -23,7 +23,7 @@ interface StatusEntry {
 export const STATUS = {
   truncated: { icon: <ScissorOutlined />, tone: 'warning', key: '已截断' },
   disabled: { icon: <StopOutlined />, tone: 'muted', key: '已禁用' },
-  deleted: { icon: <MinusCircleOutlined />, tone: 'muted', key: '已删除' },
+  deleted: { icon: <MinusCircleOutlined />, tone: 'danger', key: '已删除' },
   cached: { icon: <ThunderboltOutlined />, tone: 'info', key: '缓存' },
   stale: { icon: <ClockCircleOutlined />, tone: 'warning', key: '旧数据' },
   noTraffic: { icon: <MinusOutlined />, tone: 'muted', key: '无流量' },
@@ -35,9 +35,25 @@ export const STATUS = {
 
 export type StatusName = keyof typeof STATUS;
 
-export function StatusHint({ name, style }: { name: StatusName; style?: CSSProperties }) {
+export function StatusHint({
+  name,
+  style,
+  focusable,
+}: {
+  name: StatusName;
+  style?: CSSProperties;
+  focusable?: boolean;
+}) {
   const entry = STATUS[name];
-  return <HintBadge label={t(entry.key)} icon={entry.icon} tone={entry.tone} style={style} />;
+  return (
+    <HintBadge
+      label={t(entry.key)}
+      icon={entry.icon}
+      tone={entry.tone}
+      style={style}
+      focusable={focusable}
+    />
+  );
 }
 
 /** The `已截断` hint, kept as a named export for the sites that already use it. */

@@ -172,8 +172,8 @@ export function EntrypointsPage({
                 <Typography.Text type="secondary">
                   {row.marked} / {row.requests}
                 </Typography.Text>
-                {row.status === 'regressed' ? <StatusHint name="noMarker" /> : null}
-                {row.status === 'absent' ? <StatusHint name="noTraffic" /> : null}
+                {row.status === 'regressed' ? <StatusHint name="noMarker" focusable /> : null}
+                {row.status === 'absent' ? <StatusHint name="noTraffic" focusable /> : null}
               </div>
             ))}
           </Space>
