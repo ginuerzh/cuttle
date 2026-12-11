@@ -67,6 +67,40 @@ func TestRewriteReportsStreamState(t *testing.T) {
 	}
 }
 
+// TestRewriteReportsFinishReasonForPlainBody covers the non-streaming response:
+// it carries no SSE phase, so the state was never observed and the row kept an
+// empty finish_reason even though the body names one.
+func TestRewriteReportsFinishReasonForPlainBody(t *testing.T) {
+	sink := &sinkStub{}
+	rw := New(engine.New(engine.Options{}), Options{Sink: sink, Protocol: "anthropic"})
+	meta := corerewriter.MetadataRewriteOption(map[string]any{
+		"sid":       "sid-1",
+		"direction": "response",
+		"uri":       "/v1/messages",
+	})
+	if _, err := rw.Rewrite(context.Background(), []byte(`{"type":"message","stop_reason":"max_tokens"}`), meta); err != nil {
+		t.Fatal(err)
+	}
+	if sink.finish != "length" || sink.done {
+		t.Fatalf("sink = %+v", sink)
+	}
+
+	// A request body is not a response: it must not be read as stream state.
+	sink = &sinkStub{}
+	rw = New(engine.New(engine.Options{}), Options{Sink: sink, Protocol: "anthropic"})
+	reqMeta := corerewriter.MetadataRewriteOption(map[string]any{
+		"sid":       "sid-2",
+		"direction": "request",
+		"uri":       "/v1/messages",
+	})
+	if _, err := rw.Rewrite(context.Background(), []byte(`{"max_tokens":64,"stop_reason":"max_tokens"}`), reqMeta); err != nil {
+		t.Fatal(err)
+	}
+	if sink.finish != "" {
+		t.Fatalf("request body recorded a finish reason: %+v", sink)
+	}
+}
+
 func TestRewriteMarksFirstResponseOnce(t *testing.T) {
 	sink := &sinkStub{}
 	rw := New(engine.New(engine.Options{}), Options{Sink: sink, Protocol: "chat"})

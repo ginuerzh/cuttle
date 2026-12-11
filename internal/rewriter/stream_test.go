@@ -72,6 +72,21 @@ func TestExtractStreamState(t *testing.T) {
 			"stop", false,
 		},
 		{
+			"non-streaming responses body completed",
+			`{"id":"resp_1","object":"response","status":"completed","output":[{"type":"message"}]}`,
+			"stop", false,
+		},
+		{
+			"non-streaming responses body with function call",
+			`{"id":"resp_1","object":"response","status":"completed","output":[{"type":"function_call","name":"bash"}]}`,
+			"tool_calls", false,
+		},
+		{
+			"non-streaming responses body incomplete",
+			`{"id":"resp_1","object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message"}]}`,
+			"length", false,
+		},
+		{
 			"openai chat frame that also carries an event line",
 			"event: message\ndata: {\"choices\":[{\"finish_reason\":\"stop\"}]}",
 			"stop", false,

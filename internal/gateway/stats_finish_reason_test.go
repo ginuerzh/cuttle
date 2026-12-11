@@ -177,3 +177,27 @@ func TestStatsRecordsFinishReasonFromAnthropicStream(t *testing.T) {
 		t.Fatalf("finish reason = %q, want stop", row.FinishReason)
 	}
 }
+
+// TestStatsRecordsFinishReasonFromNonStreamingBody covers the plain body: it has
+// no SSE phase, so the recorder used to skip it entirely.
+func TestStatsRecordsFinishReasonFromNonStreamingBody(t *testing.T) {
+	up := testUpstream(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"type":"message","id":"msg_1","role":"assistant","model":"claude-sonnet-5","content":[{"type":"text","text":"ok"}],"stop_reason":"max_tokens","usage":{"input_tokens":9,"output_tokens":2}}`)
+	}))
+	defer up.Close()
+
+	gw := startFinishReasonGateway(t, finishReasonConfig(t, up.URL, "anthropic"))
+	postStream(t, gw, "/v1/messages",
+		`{"model":"claude-sonnet-5","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`,
+		map[string]string{"x-api-key": "client-key", "anthropic-version": "2023-06-01"})
+
+	row := waitRow(t, gw)
+	if row.Stream {
+		t.Fatalf("row stream = true, want a non-streaming row")
+	}
+	if row.FinishReason != "length" {
+		t.Fatalf("finish reason = %q, want length", row.FinishReason)
+	}
+}

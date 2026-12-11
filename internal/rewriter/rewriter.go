@@ -113,6 +113,13 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			if reason, done := extractStreamState(b); reason != "" || done {
 				r.opts.Sink.AddStreamState(meta.SID, reason, done)
 			}
+		} else if len(b) > 0 {
+			// A non-streaming response arrives as one body with no SSE phase,
+			// so it used to be skipped entirely and the row kept an empty
+			// finish_reason even though the body carries one.
+			if reason, _ := extractStreamState(b); reason != "" {
+				r.opts.Sink.AddStreamState(meta.SID, reason, false)
+			}
 		}
 		if strings.EqualFold(meta.SSEPhase, "end") {
 			// The end phase carries no upstream body; a stream that reached it

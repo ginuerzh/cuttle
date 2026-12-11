@@ -99,6 +99,17 @@ func extractStreamState(b []byte) (finishReason string, done bool) {
 		return "", false
 	}
 
+	type responseObject struct {
+		StopReason        string `json:"stop_reason"`
+		Status            string `json:"status"`
+		IncompleteDetails *struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Output []struct {
+			Type string `json:"type"`
+		} `json:"output"`
+	}
+
 	var env struct {
 		Type       string `json:"type"`
 		StopReason string `json:"stop_reason"`
@@ -108,16 +119,10 @@ func extractStreamState(b []byte) (finishReason string, done bool) {
 		Choices []struct {
 			FinishReason *string `json:"finish_reason"`
 		} `json:"choices"`
-		Response struct {
-			StopReason        string `json:"stop_reason"`
-			Status            string `json:"status"`
-			IncompleteDetails *struct {
-				Reason string `json:"reason"`
-			} `json:"incomplete_details"`
-			Output []struct {
-				Type string `json:"type"`
-			} `json:"output"`
-		} `json:"response"`
+		// A streamed event wraps the response object; a non-streaming body is
+		// the response object itself, so both shapes are read here.
+		Response responseObject `json:"response"`
+		responseObject
 	}
 	if err := json.Unmarshal(payload, &env); err != nil {
 		return "", false
@@ -132,19 +137,24 @@ func extractStreamState(b []byte) (finishReason string, done bool) {
 	if env.Response.StopReason != "" {
 		return normalizeFinishReason(strings.TrimSpace(env.Response.StopReason)), false
 	}
-	if env.Response.Status != "" {
+	// Streamed events carry the object under "response"; a non-streaming body is
+	// the object itself. Prefer the wrapped one when both are present.
+	for _, resp := range []responseObject{env.Response, env.responseObject} {
+		if resp.Status == "" {
+			continue
+		}
 		incompleteReason := ""
-		if env.Response.IncompleteDetails != nil {
-			incompleteReason = strings.TrimSpace(env.Response.IncompleteDetails.Reason)
+		if resp.IncompleteDetails != nil {
+			incompleteReason = strings.TrimSpace(resp.IncompleteDetails.Reason)
 		}
 		hasToolCall := false
-		for _, item := range env.Response.Output {
+		for _, item := range resp.Output {
 			switch item.Type {
 			case "function_call", "custom_tool_call", "mcp_call", "local_shell_call":
 				hasToolCall = true
 			}
 		}
-		if reason := responsesStatus(strings.TrimSpace(env.Response.Status), incompleteReason, hasToolCall); reason != "" {
+		if reason := responsesStatus(strings.TrimSpace(resp.Status), incompleteReason, hasToolCall); reason != "" {
 			return reason, false
 		}
 	}
