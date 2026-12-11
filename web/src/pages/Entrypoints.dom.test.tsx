@@ -223,4 +223,37 @@ describe('EntrypointsPage enabled switch', () => {
     expect(onReload).toHaveBeenCalledTimes(1);
     root.unmount();
   });
+
+  it('locks every switch while a save is in flight', async () => {
+    const onReload = vi.fn(async () => undefined);
+    let release: (() => void) | undefined;
+    putEntrypointsMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const { container, root } = render(<EntrypointsPage config={config} onReload={onReload} />);
+    await settle();
+
+    const switches = () => Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="switch"]'));
+    expect(switches()).toHaveLength(2);
+
+    act(() => {
+      switches()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    // The replacement list is built from the rendered config, so a second save
+    // started before the first reload lands would re-enable what the first one
+    // disabled. Every switch waits for the in-flight save.
+    expect(putEntrypointsMock).toHaveBeenCalledTimes(1);
+    expect(switches().map((s) => s.disabled)).toEqual([true, true]);
+
+    release!();
+    await settle();
+    await settle();
+    expect(switches().map((s) => s.disabled)).toEqual([false, false]);
+    root.unmount();
+  });
 });

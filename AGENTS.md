@@ -184,9 +184,12 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
 - `node.key` is optional. When it is a provider-key id, the node builds only
   that key; when it is empty the node builds every enabled provider key and the
   route selector spreads across them. The id must exist on the node's provider.
-- Disabled providers, disabled nodes, providerless nodes and provider-disabled
-  models are skipped at compile time. If every node is skipped, the request
-  fails; never fall through to another route or send the client model upstream.
+- Disabled providers, disabled nodes, disabled entrypoints, providerless nodes
+  and provider-disabled models are skipped at compile time. If every node is
+  skipped, the request fails; never fall through to another route or send the
+  client model upstream. A disabled entrypoint claims no model at all, so its
+  models fall through to the next matching entrypoint; when every entrypoint is
+  disabled the hop group has no entries, `apply` warns, and every request fails.
 - Entrypoints without bindings compile against one shared zero-node hop. That
   hop carries the entrypoint's matcher (specificity decides whom it outranks);
   a draft therefore claims its models by specificity rather than by position.
@@ -335,8 +338,9 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   sockets with 4401 on logout or session expiry, 4408 when an open session
   exceeds `wsMaxAge`, and close them on shutdown.
 - List endpoints return `[]` for empty results, never `null`.
-- `GET /api/entrypoints/health` returns one row per entrypoint with bindings, and
-  `[]` when none (a draft is absent): each
+- `GET /api/entrypoints/health` returns one row per enabled entrypoint with
+  bindings, and `[]` when none (a draft and a disabled entrypoint are absent):
+  each
   `bindings[]` row carries `index` (the configuration index), `routeId`,
   `routeName`, the marker-derived `eligible` and an optional `last` probe
   result, and the list is ordered by selection priority (probed bindings in
@@ -464,7 +468,10 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   through the current entrypoint list. Never store an entrypoint column. The
   `?entrypoint=` filter follows the same specificity rule, so the globs of
   every more specific entrypoint shadow the selected one; the exclusion set is
-  derived from the specificity order, not the file order.
+  derived from the specificity order, not the file order. A disabled entrypoint
+  is skipped on both sides, exactly as `ResolveEntrypointID` skips it, so its
+  history reads as the entrypoint that matches now and `?entrypoint=<disabled>`
+  returns no rows; re-enabling restores the old attribution.
 - A row failed by a draft entrypoint has no `client_model` (no node ran, so no
   rewriter recorded one). It is therefore attributed to whichever entrypoint
   matches an empty model, normally the catch-all, and the draft's own filter

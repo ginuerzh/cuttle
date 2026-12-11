@@ -58,6 +58,53 @@ func TestRequestsEntrypointFilterFollowsEntrypointOrder(t *testing.T) {
 	}
 }
 
+// A disabled entrypoint claims no models: selecting it lists nothing instead of
+// its history, and its globs no longer shadow the entries below it. Both halves
+// mirror ResolveEntrypointID, which attributes the same rows for the graph.
+func TestRequestsEntrypointFilterSkipsDisabled(t *testing.T) {
+	s, rel, _, ts := newTestAdmin(t)
+	disabled := false
+	s.mu.Lock()
+	s.cfg.Entrypoints = []config.Entrypoint{
+		{ID: "e_0000000001", Name: "claude", Match: []string{"claude-*"}, Routes: []config.RouteBinding{{Route: "r"}}, Enabled: &disabled},
+		{ID: "e_0000000002", Name: "fallback", Match: []string{"*"}, Routes: []config.RouteBinding{{Route: "r"}}},
+	}
+	s.mu.Unlock()
+	client, _ := login(t, ts.URL)
+
+	base := time.Now().Add(-time.Hour)
+	for _, row := range []stats.Request{
+		{ID: "r1", TS: base, ClientModel: "claude-opus", Route: "r", Status: 200},
+		{ID: "r2", TS: base.Add(time.Minute), ClientModel: "gpt-4.5", Route: "r", Status: 200},
+	} {
+		if err := rel.store.Insert(context.Background(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := func(entrypoint string) []string {
+		resp := doJSON(t, client, http.MethodGet, ts.URL+"/api/requests?entrypoint="+entrypoint, "", "")
+		var rows []stats.Request
+		if err := jsonDecode(resp.Body, &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, row.ID)
+		}
+		return out
+	}
+
+	if got := ids("e_0000000001"); len(got) != 0 {
+		t.Fatalf("disabled entrypoint rows = %v, want none", got)
+	}
+	// r1's model is no longer shadowed by the disabled entry, so the catch-all
+	// owns it again, exactly as a new request would resolve.
+	if got := ids("e_0000000002"); len(got) != 2 || got[0] != "r2" || got[1] != "r1" {
+		t.Fatalf("catch-all rows = %v, want [r2 r1]", got)
+	}
+}
+
 func TestRequestsSubagentFilter(t *testing.T) {
 	_, rel, _, ts := newTestAdmin(t)
 	client, _ := login(t, ts.URL)
