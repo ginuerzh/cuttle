@@ -1413,7 +1413,11 @@ received (502 for a failed request with no upstream response). `errorClass` is
 one of `upstream_auth`, `upstream_forbidden`, `upstream_not_found`,
 `upstream_quota`, `upstream_bad_request`, `upstream_unavailable`,
 `upstream_truncated`, `upstream_error`, `gateway_timeout`, `network`,
-`rewrite_error`, `client_error` or `client_disconnect`. `truncated` marks a
+`rewrite_error`, `client_error` or `client_disconnect`. `finishReason` is
+recorded in the OpenAI chat vocabulary regardless of the upstream protocol —
+`stop`, `tool_calls`, `length`, `content_filter` — so `end_turn`/`tool_use`/
+`max_tokens` from Anthropic and `completed`/`incomplete` from the Responses API
+are normalized before they are stored. `truncated` marks a
 streaming request that ended without a terminal
 `finish_reason`/`stop_reason` or `[DONE]`; it is how a clean-looking HTTP 200
 cut is surfaced.
