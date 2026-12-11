@@ -33,7 +33,6 @@ import { clearAuthFailures, getAttempts, getConfig, getEntrypointHealth, getHeal
 import type { AttemptRow, AuthFailureSnapshot, ConfigResponse, EdgeMetrics, EntrypointHealth, GraphMetrics, Health, NodeMetrics, RequestRow, RouteHealth } from './api/types';
 import type { SnapshotMessage } from './api/events';
 import { authFailureNotifications, sameAuthFailures } from './notifications';
-import { IconAction } from './components/IconAction';
 import { Login } from './pages/Login';
 import { EntrypointsPage } from './pages/Entrypoints';
 import { GatewayKeysPage } from './pages/GatewayKeys';
@@ -619,13 +618,9 @@ export function Sidebar({
               {languageLabel}
             </Button>
           </Dropdown>
-          <IconAction
-            block
-            label={t('退出')}
-            icon={<LogoutOutlined />}
-            onClick={onLogout}
-            style={{ justifyContent: 'center' }}
-          />
+          <Button block icon={<LogoutOutlined />} onClick={onLogout} style={{ justifyContent: 'center' }}>
+            {t('退出')}
+          </Button>
           <VersionFooter health={health} />
         </Space>
       </div>

@@ -41,4 +41,9 @@ describe('StatusHint', () => {
     expect(renderToStaticMarkup(<StatusHint name="stale" />)).toContain('color:var(--gw-warning)');
     expect(renderToStaticMarkup(<StatusHint name="cached" />)).toContain('color:var(--gw-info)');
   });
+
+  it('is reachable by keyboard only when it is the sole carrier of the status', () => {
+    expect(renderToStaticMarkup(<StatusHint name="noMarker" />)).not.toContain('tabindex');
+    expect(renderToStaticMarkup(<StatusHint name="noMarker" focusable />)).toContain('tabindex="0"');
+  });
 });

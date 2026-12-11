@@ -241,14 +241,14 @@ describe('RequestsPage capture rule', () => {
     await settle();
 
     act(() => {
-      buttonByText(container, '捕获').click();
+      (container.querySelector('button[aria-label="捕获"]') as HTMLButtonElement).click();
     });
     await settle();
 
     selectOption(document.body, '路由（留空表示全部）', 'strong');
 
     await act(async () => {
-      (document.body.querySelector('button[aria-label="开始捕获"]') as HTMLButtonElement).click();
+      buttonByText(document.body, '开始捕获').click();
     });
     await settle();
 
@@ -257,7 +257,7 @@ describe('RequestsPage capture rule', () => {
     );
   });
 
-  it('renders 刷新 and 开始捕获 as icon-only actions while keeping 捕获 as text', async () => {
+  it('renders toolbar 刷新 and 捕获 as icon-only actions while keeping modal 开始捕获 as text', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
@@ -265,15 +265,15 @@ describe('RequestsPage capture rule', () => {
     expect(refresh).not.toBeNull();
     expect(refresh?.textContent?.trim()).toBe('');
 
-    const captureBtn = buttonByText(container, '捕获');
-    expect(captureBtn.textContent?.replace(/\s+/g, '')).toBe('捕获');
+    const captureBtn = container.querySelector<HTMLButtonElement>('button[aria-label="捕获"]');
+    expect(captureBtn).not.toBeNull();
+    expect(captureBtn?.textContent?.trim()).toBe('');
     act(() => {
-      captureBtn.click();
+      captureBtn?.click();
     });
     await settle();
 
-    const startBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="开始捕获"]');
-    expect(startBtn).not.toBeNull();
-    expect(startBtn?.textContent?.trim()).toBe('');
+    const startBtn = buttonByText(document.body, '开始捕获');
+    expect(startBtn.textContent?.replace(/\s+/g, '')).toBe('开始捕获');
   });
 });

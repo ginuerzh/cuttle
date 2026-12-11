@@ -16,13 +16,13 @@
 - Tests render with `renderToStaticMarkup` from `react-dom/server`; antd does not emit a `title` attribute there, so `aria-label` is the only assertable carrier of the localized string.
 - Admin UI source strings are Chinese and translated through `web/src/locales/en-US.ts`; add both sides for new text.
 - `statusIcons.tsx` is the only place a status picks its glyph, tone or wording.
-- Kept as text, permanently: `保存`, `确定`, `取消`, `关闭`, `登录`, `重命名`, `模型`, `会话`, `捕获`, `重置统计`, numbered badges, value-displaying dropdown triggers, and every data tag.
+- Kept as text, permanently: `保存`, `确定`, `取消`, `关闭`, `登录`, `开始捕获`, `添加 key`, `添加路由绑定`, `重置统计`, numbered badges, value-displaying dropdown triggers, alert actions, and every data tag. (`重命名`/`模型`/`会话`/`捕获` were on this list while the plan was written; Task 9 converted them and the spec was corrected to match.)
 - Web gate, from `web/`: `npm test`, then `npx tsc --noEmit`, then `npm run build`.
 
 ## Review Focus
 
 - **A page test that asserts a status label as literal text** will start failing once the label moves into `aria-label`. Every such assertion must be retargeted, never deleted — losing it would leave the status unasserted.
-- **`重命名` and `模型`/`会话` staying text** while their neighbours become glyphs must not look broken: they sit in the same row as icon buttons, so they must keep their current size.
+- **A row that mixes a glyph with a word** must not look broken: a kept-as-text button sits in the same row as icon buttons, so it must keep its current size.
 - **A `Popconfirm` trigger that becomes icon-only** must still show its confirm text on click; `IconAction` must use `forwardRef` targeting `<Button>` so `Popconfirm` anchors and opens cleanly in React 18, verified with a jsdom test in Task 4.
 - **`aria-label` on an icon inside a button that already has an `aria-label`** — `Edit.tsx` already labels its up/down/remove buttons; converting those must not produce a nested duplicate label.
 - **A status that renders inside `renderToStaticMarkup` twice** (the same string as both a tooltip and a badge) must still leave exactly one occurrence per badge, or the occurrence-count assertions break.
@@ -551,10 +551,104 @@ Expected: all pass. The Go side is untouched but the embedded bundle is rebuilt.
 
 - [ ] **Step 2: Confirm nothing that should stay text became a glyph**
 
-Run a multi-line check ensuring no `IconAction` carries a kept-as-text label (`保存`, `确定`, `取消`, `关闭`, `登录`, `重命名`, `模型`, `会话`, `捕获`, `重置统计`).
+Run a multi-line check ensuring no `IconAction` carries a kept-as-text label (`保存`, `确定`, `取消`, `关闭`, `登录`, `开始捕获`, `添加 key`, `添加路由绑定`, `重置统计`).
 Expected: `0`.
 
 - [ ] **Step 3: Look at the pages**
 
 Open Providers, Nodes, Routes, Entrypoints, Gateway Keys, Sessions and Edit. Confirm each converted action reads correctly at 390px, that a `Popconfirm` still opens from its icon, and that the disabled and danger states are still visually distinct. Because this repository has no browser regression tests, state in the report exactly which of these were checked by eye and which were only covered by type-checking and markup assertions.
+
+---
+
+### Task 9: Unify the icon-only and text groups by zone (added after review)
+
+**Files:** the pages that still mixed a glyph beside a word in the same row.
+
+- Every list-card row action, compact toolbar trigger and inline micro-action became
+  `IconAction`; form/dialog footers, full-width form add bars, stacked sidebar chrome,
+  mode controls, numbered badges and data tags stayed text (or icon + text).
+- `会话`, `重命名`, `模型` and `捕获` were on the "kept as text" list when the plan was
+  written. They are domain actions with a distinct glyph, and leaving them as words put a
+  word next to three glyphs in the same row, so they converted. The spec's
+  "What stays text" section was corrected in the same task.
+
+## Implementation records
+
+All records are for `ginuerzh/cuttle`. Tasks 1–8 reached `main` under the SHAs quoted
+below; the `feat/status-icon-sweep` branch carried the same patches under different SHAs
+before it was rebased onto `main`. The web gate (`cd web && npm test && npx tsc --noEmit
+&& npm run build`) was run at the end of every task; only the task-specific test command
+is repeated below. The Go gate was not run in the implementation sandbox (no Go binary),
+and no Go source changed.
+
+### Task 1 — semantic tones
+- 2026-12-10 · complete · `ededa2db`.
+- Files: `web/src/styles.css`, `web/src/components/HintBadge.tsx`, `HintBadge.test.tsx`.
+- Tests: `npx vitest run src/components/HintBadge.test.tsx` — 6 pass. Gate pass.
+- Notes: `--gw-success` has no status using it yet; kept because it is part of the tone
+  scale the table names. Reviewer may drop it if unused tones are unwelcome.
+
+### Task 2 — the status table
+- 2026-12-10 · complete · `ae373959`.
+- Files: `web/src/components/statusIcons.tsx` + test, `HintBadge.tsx`,
+  `HintBadge.test.tsx`, `RequestDetail.tsx`, `Requests.tsx`.
+- Tests: `npx vitest run src/components/statusIcons.test.tsx` — 10 pass. Gate pass.
+- Notes: `TruncatedHint` moved here; `HintBadge.test.tsx` now tests `HintBadge` with a
+  literal label and the locale case moved to `statusIcons.test.tsx`.
+
+### Task 3 — convert the remaining status tags
+- 2026-12-10 · complete · `02311295`.
+- Files: `GatewayKeys.tsx`, `Usage.tsx`, `Entrypoints.tsx`, `RequestDetail.tsx`,
+  `OverviewToolbar.tsx`, `Edit.tsx` + the page tests asserting those labels.
+- Tests: `npx vitest run src/pages/GatewayKeys.test.tsx` — new disabled/deleted case.
+  Gate pass.
+- Notes: every retargeted assertion kept its coverage and gained a
+  `not.toContain('>label<')` negative; no assertion was deleted.
+
+### Task 4 — `IconAction`
+- 2026-12-10 · complete · `a1b01488`.
+- Files: `web/src/components/IconAction.tsx`, `IconAction.test.tsx`,
+  `IconAction.dom.test.tsx`.
+- Tests: `npx vitest run src/components/IconAction.test.tsx` — 3 pass; the jsdom case
+  proves `Popconfirm` opens from the icon trigger. Gate pass.
+- Notes: `forwardRef` goes to the antd `Button` so `Popconfirm` anchors correctly.
+
+### Task 5 — list-page actions
+- 2026-12-10 · complete · `a4149182`.
+- Files: `Providers.tsx`, `Nodes.tsx`, `Routes.tsx`, `Entrypoints.tsx`,
+  `GatewayKeys.tsx`, `Usage.tsx` + `Nodes.test.tsx`, `Routes.dom.test.tsx`,
+  `Entrypoints.dom.test.tsx`, `GatewayKeys.dom.test.tsx`.
+- Tests: `npx vitest run src/pages/Nodes.test.tsx` — new glyph case; new
+  `Routes.dom.test.tsx` pins the `{count} dead` badge as text. Gate pass.
+- Notes: `入口`'s `↑`/`↓` text buttons became arrow glyphs labelled `上移`/`下移`.
+
+### Task 6 — sessions and edit actions
+- 2026-12-10 · complete · `61956979`.
+- Files: `Requests.tsx`, `Edit.tsx` + `Requests.dom.test.tsx`, `Edit.test.tsx`,
+  `Edit.dom.test.tsx`.
+- Tests: `npx vitest run src/pages/Requests.dom.test.tsx` — new toolbar/glyph case.
+  Gate pass.
+
+### Task 7 — remaining chrome
+- 2026-12-10 · complete · `3cbc3c47`.
+- Files: `App.tsx`, `RequestDetail.tsx`, `NotificationBell.tsx` + their tests,
+  `AGENTS.md`.
+- Tests: `npx vitest run src/components/NotificationBell.test.tsx`. Gate pass.
+- Notes: `退出` was made icon-only here and reverted to icon + text in Task 9 (sidebar
+  chrome is a stacked group, not a row of row actions).
+
+### Task 8 / 9 — whole-branch verification and the zone rule
+- 2026-12-10 · complete · `bb91782f` (a11y follow-up) and the zone-rule commit `refactor(web): unify icon-only and text button groups by UI zone` on top of it; the review pass recorded below is the commit that carries this plan.
+- Files: `AGENTS.md`, the six pages in Task 9's file list, and their tests.
+- Tests: `npx vitest run` — 57 files / 564 tests pass; `npx tsc --noEmit` clean;
+  `npm run build` clean.
+- Review findings fixed in this pass: `deleted` and `disabled` shared one tone once their
+  words were gone (`deleted` is now `danger`); `StatusHint` gained the `focusable`
+  passthrough so the glyphs that are the only carrier of a status stay keyboard
+  reachable; the "no gateway keys configured" alert action went back to icon + text;
+  `GatewayKeys.dom.test.tsx` regained a labelled-button helper with a descriptive error.
+- Deferred: `Popconfirm` triggers still carry a tooltip, so hovering then clicking leaves
+  two overlays mounted. Verified in jsdom that both are open; the confirm card is larger
+  and anchored identically, so the tooltip should be fully covered. Not changed without a
+  browser check. `--gw-success` remains unused by any status.
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Alert, Button, Drawer, Empty, Modal, Popconfirm, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
-import { DeleteOutlined, EditOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Drawer, Empty, Modal, Popconfirm, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
+import { AppstoreOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { IconAction } from '../components/IconAction';
 import { deleteProvider, getPresets, getProviderModels, testProvider, updateProvider } from '../api/client';
 import type { ConfigResponse, Preset, Provider, ProviderModel } from '../api/types';
@@ -199,7 +199,7 @@ export function ProvidersPage({ config, onReload }: { config: ConfigResponse; on
           actions={
             <>
               <IconAction size="small" label={t('测试')} icon={<ExperimentOutlined />} onClick={() => void test(p)} />
-              <Button size="small" onClick={() => void showModels(p.id, p.name)}>{t('模型')}</Button>
+              <IconAction size="small" label={t('模型')} icon={<AppstoreOutlined />} onClick={() => void showModels(p.id, p.name)} />
               <IconAction size="small" label={t('编辑')} icon={<EditOutlined />} onClick={() => setEditing(p)} />
               <Popconfirm title={t('删除 {name}?', { name: p.name })} onConfirm={() => void remove(p.id)}>
                 <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} />

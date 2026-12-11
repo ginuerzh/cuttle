@@ -13,7 +13,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import {
   createGatewayKey,
   deleteGatewayKey,
@@ -99,9 +99,9 @@ export function GatewayKeyCard({
       title={
         <>
           {item.name}
-          {historical ? <StatusHint name="deleted" style={{ marginInlineStart: 8 }} /> : null}
+          {historical ? <StatusHint name="deleted" focusable style={{ marginInlineStart: 8 }} /> : null}
           {!historical && !item.enabled ? (
-            <StatusHint name="disabled" style={{ marginInlineStart: 8 }} />
+            <StatusHint name="disabled" focusable style={{ marginInlineStart: 8 }} />
           ) : null}
         </>
       }
@@ -123,13 +123,9 @@ export function GatewayKeyCard({
       actions={
         historical ? undefined : (
           <>
-            <Button size="small" onClick={onSessions}>
-              {t('会话')}
-            </Button>
+            <IconAction size="small" label={t('会话')} icon={<HistoryOutlined />} onClick={onSessions} />
             {onRename ? (
-              <Button size="small" onClick={onRename}>
-                {t('重命名')}
-              </Button>
+              <IconAction size="small" label={t('重命名')} icon={<EditOutlined />} onClick={onRename} />
             ) : null}
             {onRotate ? (
               <Popconfirm
@@ -365,7 +361,9 @@ export function GatewayKeysPage() {
           style={{ marginBottom: 12 }}
           message={t('未配置网关密钥，数据面当前不鉴权')}
           action={
-            <IconAction size="small" label={t('添加网关密钥')} icon={<PlusOutlined />} onClick={() => setAddOpen(true)} />
+            <Button size="small" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
+              {t('添加网关密钥')}
+            </Button>
           }
         />
       ) : null}

@@ -12,7 +12,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { CompressOutlined, DeleteOutlined, FilterOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CameraOutlined, CompressOutlined, DeleteOutlined, FilterOutlined, ReloadOutlined } from '@ant-design/icons';
 import { createCaptureRule, deleteCaptureRule, getAlerts, getErrorSummary, getRequests, getSeries, listCaptureRules, listGatewayKeys } from '../api/client';
 import { translate as t } from '../i18n';
 import type { Alert, CaptureRule, ConfigResponse, ErrorSummary, GatewayKey, RequestRow, SeriesResponse } from '../api/types';
@@ -334,15 +334,15 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           {t('仅捕获正文')}
         </Checkbox>
         <IconAction size="small" label={t('刷新')} icon={<ReloadOutlined />} loading={loading} onClick={() => setTick((t) => t + 1)} />
-        <Button
+        <IconAction
           size="small"
+          label={t('捕获')}
+          icon={<CameraOutlined />}
           onClick={() => {
             setCaptureOpen(true);
             void loadCaptures();
           }}
-        >
-          {t('捕获')}
-        </Button>
+        />
         <Typography.Text type="secondary">{t('{count} 条', { count: rows.length })}</Typography.Text>
       </div>
 
@@ -443,7 +443,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             value={captureReason}
             onChange={(e) => setCaptureReason(e.target.value)}
           />
-          <IconAction type="primary" label={t('开始捕获')} icon={<PlayCircleOutlined />} loading={captureBusy} onClick={() => void startCapture()} />
+          <Button type="primary" loading={captureBusy} onClick={() => void startCapture()}>
+            {t('开始捕获')}
+          </Button>
 
           <Typography.Title level={5}>{t('活动规则')}</Typography.Title>
           {rules.length === 0 ? (

@@ -71,7 +71,6 @@ async function settle() {
   });
 }
 
-
 describe('EntrypointsPage binding health', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -136,6 +135,10 @@ describe('EntrypointsPage marker health', () => {
     expect(container.textContent).toContain('claude-code');
     expect(container.querySelector('[aria-label="未见到标记"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="无流量"]')).not.toBeNull();
+    // The glyph is the only carrier of these two statuses, so it stays a tab stop
+    // and the tooltip is reachable without a pointer.
+    expect(container.querySelector('[aria-label="未见到标记"]')?.getAttribute('tabindex')).toBe('0');
+    expect(container.querySelector('[aria-label="无流量"]')?.getAttribute('tabindex')).toBe('0');
     expect(container.textContent).not.toContain('未见到标记');
     expect(container.textContent).not.toContain('无流量');
   });

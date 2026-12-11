@@ -71,7 +71,7 @@ export function OverviewToolbar({
       </Space>
       <Space wrap size={8}>
         {editing ? (
-          <StatusHint name="editing" />
+          <StatusHint name="editing" focusable />
         ) : (
           <>
             {!isMobile ? (

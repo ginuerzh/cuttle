@@ -82,8 +82,8 @@ export function AccountRow({ account, first }: { account: AccountUsage; first: b
       <Space wrap>
         {account.name ? <Tag color="blue">{account.name}</Tag> : null}
         <Typography.Text code>{account.keyPreview || '—'}</Typography.Text>
-        {account.enabled === false ? <StatusHint name="disabled" /> : null}
-        {account.stale ? <StatusHint name="stale" /> : null}
+        {account.enabled === false ? <StatusHint name="disabled" focusable /> : null}
+        {account.stale ? <StatusHint name="stale" focusable /> : null}
         {account.checkedAt ? (
           <Typography.Text type="secondary">{formatDateTime(account.checkedAt)}</Typography.Text>
         ) : null}
@@ -144,8 +144,8 @@ export function ProviderCard({
         <Space wrap>
           <span>{provider.name || provider.id}</span>
           <Tag>{provider.type}</Tag>
-          {!provider.enabled ? <StatusHint name="disabled" /> : null}
-          {provider.cached ? <StatusHint name="cached" /> : null}
+          {!provider.enabled ? <StatusHint name="disabled" focusable /> : null}
+          {provider.cached ? <StatusHint name="cached" focusable /> : null}
         </Space>
       }
       extra={

@@ -136,7 +136,7 @@ describe('ProviderForm key editor', () => {
     const { container } = render(<ProviderForm provider={provider} onSaved={async () => undefined} />);
 
     act(() => {
-      (container.querySelector('button[aria-label="添加 key"]') as HTMLButtonElement).click();
+      buttonByText(container, '添加 key').click();
     });
     const nameInput = container.querySelector('input[placeholder="key 名称"]') as HTMLInputElement;
     const valueInput = container.querySelector('input[placeholder="sk-..."]') as HTMLInputElement;
@@ -195,7 +195,7 @@ describe('ProviderForm key editor', () => {
     const { container } = render(<ProviderForm provider={provider} onSaved={async () => undefined} />);
 
     act(() => {
-      (container.querySelector('button[aria-label="添加 key"]') as HTMLButtonElement).click();
+      buttonByText(container, '添加 key').click();
     });
     const nameInput = container.querySelector('input[placeholder="key 名称"]') as HTMLInputElement;
     typeInto(nameInput, 'a');
@@ -207,7 +207,7 @@ describe('ProviderForm key editor', () => {
     const { container } = render(<ProviderForm provider={provider} onSaved={async () => undefined} />);
 
     act(() => {
-      (container.querySelector('button[aria-label="添加 key"]') as HTMLButtonElement).click();
+      buttonByText(container, '添加 key').click();
     });
     const nameInput = container.querySelector('input[placeholder="key 名称"]') as HTMLInputElement;
     typeInto(nameInput, 'account-c');
@@ -476,7 +476,7 @@ describe('EdgeForm entrypoint binding', () => {
     );
 
     await act(async () => {
-      (container.querySelector('button[aria-label="断开"]') as HTMLButtonElement).click();
+      buttonByText(container, '断开').click();
     });
 
     expect(putEntrypointsMock).toHaveBeenCalledTimes(1);
@@ -498,7 +498,7 @@ describe('EdgeForm entrypoint binding', () => {
     );
 
     await act(async () => {
-      (container.querySelector('button[aria-label="断开"]') as HTMLButtonElement).click();
+      buttonByText(container, '断开').click();
     });
 
     const [entrypoints] = putEntrypointsMock.mock.calls[0];
@@ -672,7 +672,7 @@ describe('EntrypointForm bindings', () => {
     );
 
     act(() => {
-      (container.querySelector('button[aria-label="添加路由绑定"]') as HTMLButtonElement).click();
+      buttonByText(container, '添加路由绑定').click();
     });
     selectOption(container, '选择路由', 'tertiary');
 
