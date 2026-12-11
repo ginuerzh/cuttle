@@ -452,11 +452,13 @@ describe('EntrypointForm action boundaries', () => {
         onSaved={async () => undefined}
       />,
     );
+    const bindings = config.entrypoints[0].routes.length;
     const compact = html.replace(/\s+/g, '');
     expect(compact).toContain('>保存<');
     expect(compact).toContain('>删除<');
     expect(html).toContain('添加路由绑定');
-    expect((html.match(/aria-label="上移"/g) ?? []).length).toBe(1);
-    expect((html.match(/aria-label="删除绑定"/g) ?? []).length).toBe(1);
+    // One micro-action per binding: the count follows the fixture, not a literal.
+    expect((html.match(/aria-label="上移"/g) ?? []).length).toBe(bindings);
+    expect((html.match(/aria-label="删除绑定"/g) ?? []).length).toBe(bindings);
   });
 });

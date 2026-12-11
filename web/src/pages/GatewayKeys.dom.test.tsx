@@ -61,6 +61,15 @@ function buttonByText(container: ParentNode, text: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+function buttonByLabel(container: ParentNode, label: string): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) {
+    const labels = Array.from(container.querySelectorAll('button')).map((b) => b.getAttribute('aria-label') ?? '');
+    throw new Error(`button ${label} not found; have ${labels.join('|')}`);
+  }
+  return button;
+}
+
 function typeInto(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
   act(() => {
@@ -92,7 +101,7 @@ describe('GatewayKeysPage rename', () => {
     expect(container.textContent).toContain('claude-code');
 
     act(() => {
-      (container.querySelector('button[aria-label="重命名"]') as HTMLButtonElement).click();
+      buttonByLabel(container, '重命名').click();
     });
 
     const input = document.body.querySelector('.ant-modal input') as HTMLInputElement;
@@ -114,7 +123,7 @@ describe('GatewayKeysPage rename', () => {
     const renameView = render(<GatewayKeysPage />);
     await settle();
     act(() => {
-      (renameView.container.querySelector('button[aria-label=\"重命名\"]') as HTMLButtonElement).click();
+      buttonByLabel(renameView.container, '重命名').click();
     });
     expect(document.body.querySelector('.ant-modal')?.textContent).toContain(hint);
 
@@ -126,7 +135,7 @@ describe('GatewayKeysPage rename', () => {
     const addView = render(<GatewayKeysPage />);
     await settle();
     act(() => {
-      (addView.container.querySelector('button[aria-label="添加网关密钥"]') as HTMLButtonElement).click();
+      buttonByLabel(addView.container, '添加网关密钥').click();
     });
     const modal = document.body.querySelector('.ant-modal');
     expect(modal).not.toBeNull();
