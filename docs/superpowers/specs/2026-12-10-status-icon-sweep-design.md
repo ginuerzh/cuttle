@@ -94,7 +94,7 @@ sites say `STATUS.disabled` rather than choosing an icon themselves.
 | --- | --- | --- | --- |
 | `truncated` | `已截断` | `ScissorOutlined` | warning |
 | `disabled` | `已禁用` | `StopOutlined` | muted |
-| `deleted` | `已删除` | `MinusCircleOutlined` | muted |
+| `deleted` | `已删除` | `MinusCircleOutlined` | danger |
 | `cached` | `缓存` | `ThunderboltOutlined` | info |
 | `stale` | `旧数据` | `ClockCircleOutlined` | warning |
 | `noTraffic` | `无流量` | `MinusOutlined` | muted |
@@ -105,6 +105,17 @@ sites say `STATUS.disabled` rather than choosing an icon themselves.
 
 `TruncatedHint` moves into this module and stays exported from it, so the three
 existing call sites change only their import path.
+
+`deleted` and `disabled` both sit on a gateway-key card title and used to be told apart
+by their words. Once the words are gone they must not share a tone: `disabled` stays
+`muted` (a state, not a fault, per the note below), and `deleted` — an irreversible,
+history-only state — takes `danger`.
+
+A hint that is the **only** carrier of its status stays a tab stop (`StatusHint
+focusable`), so a keyboard user can focus it and read the tooltip. A hint that repeats
+once per row (the `已截断` preview hints, the retry tag) is not a tab stop: a list of a
+few dozen rows must not put a few dozen stops between the operator and the controls.
+`focusable` therefore defaults to false and is opt-in per site.
 
 `editing` is the one entry whose label is longer than the status it names. Its tooltip
 carries the whole `编辑模式 · 统计已暂停` string, so the reason stats stopped is still
@@ -136,20 +147,27 @@ Statuses: every entry in the table above, at these sites — `已禁用` in
 `Requests.tsx:314` already carries `子代理` as an `aria-label` on an existing icon and
 needs no change — the string appears there twice without being a badge.
 
-Actions, by verb — `删除`, `编辑`, `添加` (including `添加网关密钥`, `添加路由绑定`,
-`添加 key`, `删除绑定`), `刷新`, `复制`, `清除`, `清除筛选`, `清除缩放`, `断开`,
-`轮换`, `测试`, `开始捕获`, `退出`, `上移`/`下移` where they are still text or arrows without labels, and
-the `清除` link in the notification popover. Where the button already carries an icon,
-it keeps it and gains the `aria-label`/tooltip contract.
+Actions, by verb — `删除`, `编辑`, `添加` (including `添加网关密钥`), `删除绑定`,
+`刷新`, `测试`, `轮换`, `上移`/`下移`, `复制`, `清除`, `清除筛选`, `清除缩放`, plus
+`会话`, `重命名`, `模型` and `捕获`. Where the button already carries an icon, it keeps
+it and gains the `aria-label`/tooltip contract. `退出` gains a glyph and keeps its word.
 
 ### What stays text
 
 - `保存`, `确定`, `取消`, `关闭`, `登录` — form and dialog commits, where the word is the
   affordance.
-- `重命名`, `模型`, `会话`, `捕获`, `重置统计` — domain/navigation actions whose meaning is
-  ambiguous as a bare icon next to generic edit/refresh glyphs.
+- `重置统计` — a domain action whose meaning is ambiguous as a bare icon next to generic
+  edit/refresh glyphs.
+- The `开始捕获` commit in the capture dialog and the `添加网关密钥` call to action inside
+  the "no gateway keys configured" alert — prose context, where the action reads as part
+  of the sentence.
 - `{count} dead` / `正常` in `Routes.tsx` and the retry count in `Requests.tsx` — numbers.
 - The theme and language dropdown triggers — they display the current value.
+- `重命名`, `模型`, `会话`, `捕获` were listed here while this was a design; the shipped
+  branch converts them (see "Implementation record" in the plan). They render
+  `EditOutlined`, `AppstoreOutlined`, `HistoryOutlined` and `CameraOutlined`; the
+  `重命名` glyph is deliberately the same pencil as `编辑`, because renaming a key is the
+  only edit that card offers.
 - Data tags: api names, entity kinds (`node`, `entrypoint`), model ids, counts, HTTP
   status codes, key previews, provider types.
 
@@ -157,7 +175,9 @@ it keeps it and gains the `aria-label`/tooltip contract.
 
 The existing web invariant extends from hints to actions: a single-meaning status or
 action is a glyph carrying its localized string on tooltip and `aria-label`; numbered
-badges, value-displaying controls, dialog commits and data tags stay text.
+badges, value-displaying controls, dialog commits, alert actions and data tags stay text.
+A status glyph that is the only carrier of its status stays focusable so the tooltip can
+be reached from the keyboard.
 
 ## Testing
 
@@ -169,6 +189,9 @@ badges, value-displaying controls, dialog commits and data tags stay text.
   `var(--gw-warning)`.
 - `IconAction`: renders `aria-label`, renders a disabled button disabled, and passes
   `danger` through.
+- `StatusHint`: no `tabindex` by default, `tabindex="0"` with `focusable`, and the
+  entrypoints marker-health glyphs assert `tabindex="0"` because the glyph is the only
+  carrier of `未见到标记`/`无流量`.
 - The retained-text boundary is pinned where it is cheapest: `Routes.tsx`'s badge still
   contains its count, and the retry tag still contains its number.
 - Existing page tests that assert a status label as text are updated to assert the

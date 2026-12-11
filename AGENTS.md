@@ -586,7 +586,12 @@ Entrypoint -> ordered route bindings -> Route -> Node -> Provider model
   dialog footers (`保存`/`删除`/`断开`/`开始捕获`/`确定`/`取消`/`关闭`/`登录`),
   full-width form add bars (`添加 key`/`添加路由绑定`), stacked sidebar chrome
   controls (theme, language, `退出`), mode/reset controls (`编辑`/`重置统计`),
-  numbered badges, and every data tag.
+  an alert's action (it reads as part of the sentence), numbered badges, and
+  every data tag.
+- A status glyph that is the only carrier of its status stays a tab stop
+  (`<StatusHint focusable />`) so a keyboard user can focus it and read the
+  tooltip; a hint that repeats per row (the `已截断` preview hints) is not a tab
+  stop, so a long list does not add a long run of tab stops.
 - List pages use the shared `ListPage`/`ListCard` single-column layout. The
   navigation is a Drawer at every width.
 - Entrypoints reorder with up/down controls and save the whole list; routes no
