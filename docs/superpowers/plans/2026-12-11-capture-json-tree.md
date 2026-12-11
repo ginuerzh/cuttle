@@ -427,7 +427,17 @@ Open the Sessions page, open a request with a capture, and confirm: each parseab
   - Scalar/empty-container root: `toTreeData` returns the root itself as a single leaf keyed `root` (titled `$: …`); `initialExpandedKeys` still returns `['root', ...]` per the brief test.
 
 ### Task 2 record
-- (pending)
+- Date/status: 2026-12-11; done.
+- Repository + commit SHA: cuttle `c2fc3998` — `feat(web): add raw/structured toggle with JSON tree for captured bodies`. This record follows in a docs commit (see that commit's parent).
+- Files changed: `web/src/components/RequestDetail.tsx` (`Preview` gains `isSSE`, local `PreviewMode` state defaulting to `tree` when parseable, optional small `Segmented` `原文`/`结构` in the heading, today's raw `<pre>` verbatim as the fallback/`原文` body, antd `Tree` (non-virtualised, `blockNode`, `showLine={false}`) in the same themed box for `结构`, `titleRender` tooltip wrapping truncated string leaves; eight call sites keyed `${request.requestId}:${label}` with `isSSE` on the four SSE previews), `web/src/locales/en-US.ts` (`原文`→Raw, `结构`→Structured), `web/src/components/RequestDetail.test.tsx` (brief SSR tests + two tooltip tests), `web/src/components/RequestDetail.dom.test.tsx` (new: toggle switch + per-request mode reset), `web/src/jsonTree.ts`/`jsonTree.test.ts` (escaped path-key scheme + `lookupPathValue`, see below).
+- Tests/commands: RED first (new SSR/DOM/jsonTree tests failed: no toggle, no tree, no `lookupPathValue`; 10 failures across the three files); then GREEN: focused `npx vitest run src/components/RequestDetail.test.tsx src/components/RequestDetail.dom.test.tsx src/jsonTree.test.ts` → 55/55; full web gate `npm test` → 598/598 (59 files), `npx tsc --noEmit` clean, `npm run build` OK.
+- Review findings and fixes: none yet (review dispatched separately). Self-review before commit: SSR markup assertions pass as the spec hoped (antd `Tree` emits expanded subtrees under `renderToStaticMarkup`); `React` namespace type used for the `titleRender` return because antd's `DataNode.title` widens to a function form.
+- Deferred items/limitations:
+  - Path-key decision (Task 1 reviewer note): implemented the escaped-key scheme rather than documenting the collision — `jsonTree.ts` now escapes `.`/`[`/`]`/`\` in object keys (`{"a.b":1}` → `$.a\.b`, distinct from nested `$.a.b`) in both `toTreeData` and `initialExpandedKeys`, and exports `lookupPathValue` which `titleRender` uses to recover the full string for the tooltip; `jsonTree.test.ts` pins the escaping and the lookup, and a RequestDetail SSR test pins that a dotted-key long string does not leak its tooltip onto the nested leaf.
+  - Brief deviation (test only): the unparseable-fallback SSR assertion expected the literal `{"model":"m1","max_to` in the markup; `renderToStaticMarkup` escapes quotes to `&quot;`, so the assertion now checks the escaped form.
+  - Brief deviation (DOM test setup only): the brief's DOM test had no `setActiveLang`/`matchMedia`/`IS_REACT_ACT_ENVIRONMENT` setup; labels are Chinese only under `zh-CN`, so the test pins the language and stubs `matchMedia` like the other `*.dom.test.tsx` files.
+  - `blockNode` chosen for the `Tree` (spec left it open) so title rows take the full row width; `height` stays unset (not virtualised).
+  - Flipping `结构 → 原文 → 结构` remounts the `Tree` and loses manual expansions (accepted by spec).
 
 ### Task 3 record
 - (pending)
