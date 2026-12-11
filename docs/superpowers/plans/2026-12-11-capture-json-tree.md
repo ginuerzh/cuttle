@@ -417,7 +417,14 @@ Open the Sessions page, open a request with a capture, and confirm: each parseab
 (Filled in per task as each completes: date/status, repo + commit SHA, files changed, tests/commands and results, review findings and fixes, deferred items.)
 
 ### Task 1 record
-- (pending)
+- Date/status: 2026-12-11; done.
+- Repository + commit SHA: cuttle `9663a217` — `feat(web): add pure JSON tree data for captured bodies`. This record follows in a docs commit (see that commit's parent).
+- Files changed: `web/src/jsonTree.ts` (new: `parsePreview` with SSE framing strip and `[DONE]` sentinel, `toTreeData` with `root`/`$` synthetic root and full-path child keys, `initialExpandedKeys` root + depth-1 children), `web/src/jsonTree.test.ts` (new, brief tests).
+- Tests/commands: RED first (`npx vitest run src/jsonTree.test.ts` → module missing); then GREEN 14/14; `npx tsc --noEmit` clean.
+- Review findings and fixes: none (no review run yet; controller dispatches separately).
+- Deferred items/limitations:
+  - Brief deviation (test only): the branch-title test asserted `list: [3]` / `obj: {1}` through `leaves()`, which recurses past branch nodes, so it cannot pass against any titled-branch implementation; the test now walks all nodes via an added `allNodes` helper, assertions unchanged. All other brief tests verbatim.
+  - Scalar/empty-container root: `toTreeData` returns the root itself as a single leaf keyed `root` (titled `$: …`); `initialExpandedKeys` still returns `['root', ...]` per the brief test.
 
 ### Task 2 record
 - (pending)
