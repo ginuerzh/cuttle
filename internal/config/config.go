@@ -125,10 +125,11 @@ type Log struct {
 // its models (matched by specificity — exact > prefix > catchall) but every
 // matching request fails as unrouted.
 type Entrypoint struct {
-	ID     string         `yaml:"id" json:"id"`
-	Name   string         `yaml:"name" json:"name"`
-	Match  []string       `yaml:"match" json:"match"`
-	Routes []RouteBinding `yaml:"routes,omitempty" json:"routes,omitempty"`
+	ID      string         `yaml:"id" json:"id"`
+	Name    string         `yaml:"name" json:"name"`
+	Match   []string       `yaml:"match" json:"match"`
+	Routes  []RouteBinding `yaml:"routes,omitempty" json:"routes,omitempty"`
+	Enabled *bool          `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
 
 // RouteBinding binds a route to an entrypoint. Probe, when set, decides whether
@@ -1394,6 +1395,9 @@ func Validate(c *Config) error {
 func (c *Config) ResolveEntrypoint(clientModel string) (*Entrypoint, bool) {
 	for _, i := range entrypointOrder(c.Entrypoints) {
 		e := &c.Entrypoints[i]
+		if !e.EnabledValue() {
+			continue
+		}
 		for _, pattern := range e.Match {
 			if globMatch(pattern, clientModel) {
 				return e, true
@@ -1611,6 +1615,11 @@ func (n Node) EnabledValue() bool {
 // EnabledValue reports whether the provider is enabled (default true).
 func (p Provider) EnabledValue() bool {
 	return p.Enabled == nil || *p.Enabled
+}
+
+// EnabledValue reports whether the entrypoint is enabled (default true).
+func (e Entrypoint) EnabledValue() bool {
+	return e.Enabled == nil || *e.Enabled
 }
 
 // FirstEnabledKey returns the value of the first enabled key, or false when

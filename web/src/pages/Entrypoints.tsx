@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Card, Drawer, Empty, Popconfirm, Space, Typography, message } from 'antd';
+import { Card, Drawer, Empty, Popconfirm, Space, Switch, Typography, message } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { getEntrypointHealth, getSubagentHealth, putEntrypoints } from '../api/client';
 import { translate as t } from '../i18n';
@@ -73,6 +73,7 @@ export function EntrypointsPage({
   const isMobile = useIsMobile();
   const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [health, setHealth] = useState<EntrypointHealth[]>(latestHealth);
   const [markerHealth, setMarkerHealth] = useState<SubagentHealthRow[]>([]);
   const routeNames = labelMap(config.routes);
@@ -122,6 +123,21 @@ export function EntrypointsPage({
     }
   };
 
+  const toggle = async (index: number, enabled: boolean) => {
+    const target = config.entrypoints[index];
+    if (!target) return;
+    setBusy(target.id);
+    try {
+      const next = config.entrypoints.map((e, i) => (i === index ? { ...e, enabled } : e));
+      await putEntrypoints(next);
+      await reload();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const remove = async (index: number) => {
     try {
       await putEntrypoints(config.entrypoints.filter((_, i) => i !== index));
@@ -148,6 +164,15 @@ export function EntrypointsPage({
           key={e.id}
           title={`${i + 1}. ${e.name}`}
           subtitle={entrypointSubtitle(e, routeNames, healthById.get(e.id))}
+          tags={
+            <Switch
+              size="small"
+              checked={e.enabled !== false}
+              disabled={busy === e.id}
+              onChange={(checked) => void toggle(i, checked)}
+              aria-label={t('切换 {name}', { name: e.name })}
+            />
+          }
           actions={
             <>
               <IconAction size="small" label={t('上移')} icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => void move(i, i - 1)} />

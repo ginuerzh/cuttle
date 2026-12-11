@@ -53,6 +53,9 @@ func buildCountTokensPolicy(cfg *gwconfig.Config, plans map[string]*routePlan) (
 	p := &countTokensPolicy{entries: make([]countTokensEntry, 0, len(sorted))}
 	for i := range sorted {
 		e := &sorted[i]
+		if !e.EnabledValue() {
+			continue
+		}
 		pattern, catchAll, err := modelGlobPattern(e.Match)
 		if err != nil {
 			return nil, fmt.Errorf("entrypoint %q: %w", e.Name, err)

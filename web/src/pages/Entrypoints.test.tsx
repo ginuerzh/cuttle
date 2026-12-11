@@ -60,6 +60,21 @@ const probeLessFallback: EntrypointHealth[] = [
 ];
 
 describe('EntrypointsPage', () => {
+  it('renders an enabled switch matching each entrypoint state', () => {
+    const mixed = {
+      ...config,
+      entrypoints: [
+        { id: 'e_0000000001', name: 'all', match: ['*'], routes: [{ route: 'r_0000000001' }] },
+        { id: 'e_0000000002', name: 'paused', match: ['claude-*'], routes: [{ route: 'r_0000000002' }], enabled: false },
+      ],
+    } as unknown as ConfigResponse;
+    const html = renderToStaticMarkup(<EntrypointsPage config={mixed} onReload={async () => undefined} />);
+    expect(html).toContain('aria-label="切换 all"');
+    expect(html).toContain('aria-label="切换 paused"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
+  });
+
   it('labels an unconnected entrypoint', () => {
     const draft = {
       ...config,

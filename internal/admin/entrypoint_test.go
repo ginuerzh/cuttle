@@ -301,3 +301,41 @@ func TestRouteOrderEndpointRemoved(t *testing.T) {
 		t.Fatalf("route order changed: %+v", list)
 	}
 }
+
+func TestEntrypointEnabledToggleAndRoundTrip(t *testing.T) {
+	base, client, csrf := setupRouteFixtures(t)
+	fastID := routeID(t, client, base, "fast")
+
+	body := `[{"name":"fast","match":["gpt-4.5*"],"routes":[{"route":"` + fastID + `"}],"enabled":false}]`
+	if resp := doJSON(t, client, http.MethodPut, base+"/api/entrypoints", body, csrf); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("put disabled entrypoint = %d, want 204", resp.StatusCode)
+	}
+
+	resp := doJSON(t, client, http.MethodGet, base+"/api/entrypoints", "", "")
+	var list []config.Entrypoint
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].EnabledValue() {
+		t.Fatalf("entrypoints = %+v, want disabled", list)
+	}
+
+	enabled := true
+	list[0].Enabled = &enabled
+	b, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := doJSON(t, client, http.MethodPut, base+"/api/entrypoints", string(b), csrf); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("re-enable entrypoint = %d, want 204", resp.StatusCode)
+	}
+
+	resp = doJSON(t, client, http.MethodGet, base+"/api/entrypoints", "", "")
+	list = nil
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !list[0].EnabledValue() {
+		t.Fatalf("re-enabled entrypoints = %+v, want enabled", list)
+	}
+}

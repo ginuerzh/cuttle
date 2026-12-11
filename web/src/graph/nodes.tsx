@@ -303,7 +303,8 @@ export function EntrypointNode({ data, selected, isConnectable }: NodeProps<Grap
       style={{
         ...box,
         ...selectionStyle(selected, '#6366f1'),
-        background: 'var(--gw-node-entrypoint-bg)',
+        background: data.disabled ? 'var(--gw-node-disabled-bg)' : 'var(--gw-node-entrypoint-bg)',
+        opacity: data.disabled ? 0.55 : 1,
         minWidth: 220,
       }}
     >

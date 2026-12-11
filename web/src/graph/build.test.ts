@@ -157,4 +157,16 @@ describe('routeColor', () => {
       expect(['#dc2626', '#d97706', '#16a34a', '#cbd5e1']).not.toContain(color);
     }
   });
+
+  it('marks a disabled entrypoint node as disabled', () => {
+    const { nodes } = buildGraph({
+      ...cfg,
+      entrypoints: [
+        { id: 'e_0000000001', name: 'strong', match: ['claude-opus*'], routes: [{ route: 'r_0000000001' }], enabled: false },
+        { id: 'e_0000000002', name: 'fast', match: ['gpt-4.5*'], routes: [{ route: 'r_0000000002' }] },
+      ],
+    });
+    expect(nodes.find((n) => n.id === 'entrypoint:e_0000000001')?.data.disabled).toBe(true);
+    expect(nodes.find((n) => n.id === 'entrypoint:e_0000000002')?.data.disabled).toBe(false);
+  });
 });
