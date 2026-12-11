@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Button,
   Drawer,
   Input,
   Modal,
@@ -98,9 +99,9 @@ export function GatewayKeyCard({
       title={
         <>
           {item.name}
-          {historical ? <StatusHint name="deleted" style={{ marginInlineStart: 8 }} /> : null}
+          {historical ? <StatusHint name="deleted" focusable style={{ marginInlineStart: 8 }} /> : null}
           {!historical && !item.enabled ? (
-            <StatusHint name="disabled" style={{ marginInlineStart: 8 }} />
+            <StatusHint name="disabled" focusable style={{ marginInlineStart: 8 }} />
           ) : null}
         </>
       }
@@ -360,7 +361,9 @@ export function GatewayKeysPage() {
           style={{ marginBottom: 12 }}
           message={t('未配置网关密钥，数据面当前不鉴权')}
           action={
-            <IconAction size="small" label={t('添加网关密钥')} icon={<PlusOutlined />} onClick={() => setAddOpen(true)} />
+            <Button size="small" icon={<PlusOutlined />} onClick={() => setAddOpen(true)}>
+              {t('添加网关密钥')}
+            </Button>
           }
         />
       ) : null}

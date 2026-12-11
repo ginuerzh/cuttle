@@ -50,6 +50,7 @@ describe('GatewayKeyCard', () => {
     );
     expect(disabledHtml).toContain('aria-label="已禁用"');
     expect(disabledHtml).not.toContain('>已禁用<');
+    expect(disabledHtml).toContain('color:var(--gw-text-muted)');
 
     const deletedHtml = renderToStaticMarkup(
       <GatewayKeyCard
@@ -70,6 +71,9 @@ describe('GatewayKeyCard', () => {
     );
     expect(deletedHtml).toContain('aria-label="已删除"');
     expect(deletedHtml).not.toContain('>已删除<');
+    // Deleted and disabled are different states on the same card title; the tone
+    // has to tell them apart once the words are gone.
+    expect(deletedHtml).toContain('color:var(--gw-danger)');
   });
 });
 
