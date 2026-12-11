@@ -352,6 +352,18 @@ func markerTime(n *corechain.Node) time.Time {
 	return n.Marker().Time()
 }
 
+// anyEnabledEntrypoint reports whether any configured entrypoint still claims
+// models. The gateway warns when none does, because the condition has no other
+// symptom than every request failing.
+func anyEnabledEntrypoint(eps []gwconfig.Entrypoint) bool {
+	for _, e := range eps {
+		if e.EnabledValue() {
+			return true
+		}
+	}
+	return false
+}
+
 func capturePolicy(c gwconfig.Capture) capture.Policy {
 	rate := 0.0
 	if c.SampleRate != nil {
@@ -431,6 +443,13 @@ func (g *Gateway) apply(cfg *gwconfig.Config) error {
 	g.auth.Store(ap)
 	if ap.required && !ap.hasEnabled() {
 		g.log.Warnf("gateway keys: all configured keys are disabled; all data-plane requests will be rejected")
+	}
+	// A disabled entrypoint claims no models, so disabling the last one leaves
+	// the hop group without entries: every data-plane request fails and nothing
+	// in the data plane says why. Warned only when entries exist, so an empty
+	// topology (a fresh install) stays quiet, exactly like the keys warning.
+	if len(cfg.Entrypoints) > 0 && !anyEnabledEntrypoint(cfg.Entrypoints) {
+		g.log.Warnf("entrypoints: all configured entrypoints are disabled; all data-plane requests will be rejected")
 	}
 	g.forwarder.Forward(group)
 	if g.capture != nil {

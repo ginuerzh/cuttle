@@ -203,6 +203,7 @@ export function buildGraph(
         label: e.name,
         sub: `${(e.match ?? []).join(', ')} → ${routeNames.join(', ') || t('未连接')}`,
         entrypoint: e,
+        disabled: e.enabled === false,
         unconnected: bindings.length === 0,
       },
     });

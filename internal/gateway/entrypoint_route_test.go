@@ -191,3 +191,58 @@ func TestCatchAllMatchesBodylessRequest(t *testing.T) {
 		t.Fatalf("upstream path = %q, want /unknown", hit.path)
 	}
 }
+
+func TestDisabledEntrypointSkipped(t *testing.T) {
+	strongSrv, strongHit := captureUpstream(t)
+	fastSrv, fastHit := captureUpstream(t)
+
+	disabled := false
+	cfg := matrixConfig(fastSrv.URL, provider.Chat)
+	cfg.Nodes[0].Model = "fast-model"
+	cfg.Providers = append(cfg.Providers, gwconfig.Provider{
+		ID:   "p_0000000002",
+		Name: "strong",
+		Type: "generic",
+		Chat: strongSrv.URL,
+	})
+	cfg.Nodes = append(cfg.Nodes, gwconfig.Node{
+		ID:       "n_0000000002",
+		Name:     "strong",
+		Provider: "p_0000000002",
+		Model:    "strong-model",
+	})
+	cfg.Routes = []gwconfig.Route{
+		{ID: "r_0000000002", Name: "default", Nodes: []string{"n_0000000001"}},
+		{ID: "r_0000000003", Name: "specific", Nodes: []string{"n_0000000002"}},
+	}
+	cfg.Entrypoints = []gwconfig.Entrypoint{
+		{ID: "e_0000000003", Name: "specific", Match: []string{"gpt-5.5"}, Routes: bindings("r_0000000003"), Enabled: &disabled},
+		{ID: "e_0000000004", Name: "default", Match: []string{"*"}, Routes: bindings("r_0000000002")},
+	}
+	gw := startGateway(t, cfg)
+
+	if code := postModel(t, gw, "/v1/chat/completions", `{"model":"gpt-5.5","messages":[]}`); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 via fallback entrypoint", code)
+	}
+	if fastHit.path == "" || strongHit.path != "" {
+		t.Fatalf("disabled entrypoint should fall through to enabled catch-all: strong=%q fast=%q", strongHit.path, fastHit.path)
+	}
+	for _, h := range gw.EntrypointHealth() {
+		if h.ID == "e_0000000003" {
+			t.Fatalf("disabled entrypoint appeared in health snapshot: %+v", h)
+		}
+	}
+
+	// Disabling every entrypoint rejects traffic with 5xx without hitting any upstream.
+	cfg.Entrypoints[1].Enabled = &disabled
+	if err := gw.Reload(cfg); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+	strongHit.path, fastHit.path = "", ""
+	if code := postModel(t, gw, "/v1/chat/completions", `{"model":"gpt-5.5","messages":[]}`); code < 500 {
+		t.Fatalf("all-disabled status = %d, want 5xx", code)
+	}
+	if strongHit.path != "" || fastHit.path != "" {
+		t.Fatalf("all-disabled request reached upstream: strong=%q fast=%q", strongHit.path, fastHit.path)
+	}
+}

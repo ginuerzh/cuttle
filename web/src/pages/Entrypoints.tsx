@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Card, Drawer, Empty, Popconfirm, Space, Typography, message } from 'antd';
+import { Alert, Card, Drawer, Empty, Popconfirm, Space, Switch, Typography, message } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { getEntrypointHealth, getSubagentHealth, putEntrypoints } from '../api/client';
 import { translate as t } from '../i18n';
@@ -73,6 +73,7 @@ export function EntrypointsPage({
   const isMobile = useIsMobile();
   const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [health, setHealth] = useState<EntrypointHealth[]>(latestHealth);
   const [markerHealth, setMarkerHealth] = useState<SubagentHealthRow[]>([]);
   const routeNames = labelMap(config.routes);
@@ -122,6 +123,21 @@ export function EntrypointsPage({
     }
   };
 
+  const toggle = async (index: number, enabled: boolean) => {
+    const target = config.entrypoints[index];
+    if (!target) return;
+    setSaving(true);
+    try {
+      const next = config.entrypoints.map((e, i) => (i === index ? { ...e, enabled } : e));
+      await putEntrypoints(next);
+      await reload();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const remove = async (index: number) => {
     try {
       await putEntrypoints(config.entrypoints.filter((_, i) => i !== index));
@@ -143,11 +159,31 @@ export function EntrypointsPage({
       <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
         {t('用 ↑ ↓ 调整顺序。具体匹配的入口优先进入路由决策；顺序仅在特异度相同时决胜。')}
       </Typography.Paragraph>
+      {config.entrypoints.length > 0 && config.entrypoints.every((e) => e.enabled === false) ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('所有入口均已禁用，所有数据面请求都会失败')}
+        />
+      ) : null}
       {config.entrypoints.length === 0 ? <Empty /> : config.entrypoints.map((e, i) => (
         <ListCard
           key={e.id}
           title={`${i + 1}. ${e.name}`}
           subtitle={entrypointSubtitle(e, routeNames, healthById.get(e.id))}
+          tags={
+            <Switch
+              size="small"
+              checked={e.enabled !== false}
+              // One save at a time: the replacement list is built from the
+              // rendered config, so a second save started before the first
+              // reload lands would re-enable what that one just disabled.
+              disabled={saving}
+              onChange={(checked) => void toggle(i, checked)}
+              aria-label={t('切换 {name}', { name: e.name })}
+            />
+          }
           actions={
             <>
               <IconAction size="small" label={t('上移')} icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => void move(i, i - 1)} />

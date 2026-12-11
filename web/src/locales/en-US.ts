@@ -85,6 +85,7 @@ export const enUS: Record<string, string> = {
   '请填写模型': 'Enter a model',
   '添加': 'Add',
   '用 ↑ ↓ 调整顺序。具体匹配的入口优先进入路由决策；顺序仅在特异度相同时决胜。': 'Use ↑ ↓ to reorder. Specific entrypoints win (exact > prefix > *); declaration order only breaks ties between equally specific entries.',
+  '所有入口均已禁用，所有数据面请求都会失败': 'Every entrypoint is disabled: all data-plane requests will fail',
   '可用': 'Available',
   '未通过': 'Unavailable',
   '回退': 'Fallback',

@@ -2642,3 +2642,79 @@ func TestValidateWhenAccepted(t *testing.T) {
 		t.Fatalf("err = %v, want nil", err)
 	}
 }
+
+func TestEntrypointEnabledValue(t *testing.T) {
+	if !(Entrypoint{Name: "a"}).EnabledValue() {
+		t.Fatal("nil enabled should default to true")
+	}
+	disabled := false
+	if (Entrypoint{Name: "a", Enabled: &disabled}).EnabledValue() {
+		t.Fatal("false enabled should be disabled")
+	}
+	enabled := true
+	if !(Entrypoint{Name: "a", Enabled: &enabled}).EnabledValue() {
+		t.Fatal("true enabled should be enabled")
+	}
+}
+
+func TestResolveEntrypointSkipsDisabled(t *testing.T) {
+	disabled := false
+	cfg := &Config{
+		Entrypoints: []Entrypoint{
+			{ID: "e_0000000001", Name: "specific", Match: []string{"claude-*"}, Enabled: &disabled},
+			{ID: "e_0000000002", Name: "default", Match: []string{"*"}},
+		},
+	}
+	if got := cfg.ResolveEntrypointID("claude-opus-4-5"); got != "e_0000000002" {
+		t.Fatalf("ResolveEntrypointID = %q, want e_0000000002", got)
+	}
+
+	cfg.Entrypoints[1].Enabled = &disabled
+	if got := cfg.ResolveEntrypointID("claude-opus-4-5"); got != "" {
+		t.Fatalf("ResolveEntrypointID with all disabled = %q, want empty", got)
+	}
+}
+
+func TestLoadEntrypointEnabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cuttle.yaml")
+	if err := os.WriteFile(path, []byte(`
+providers:
+  - id: p_0000000001
+    name: p
+    type: generic
+    chat: https://a.example/v1
+nodes:
+  - id: n_0000000001
+    name: n
+    provider: p_0000000001
+    model: m1
+routes:
+  - id: r_0000000001
+    name: r
+    nodes: [n_0000000001]
+entrypoints:
+  - id: e_0000000001
+    name: active
+    match: ["*"]
+    routes:
+      - route: r_0000000001
+  - id: e_0000000002
+    name: paused
+    match: ["claude-*"]
+    enabled: false
+    routes:
+      - route: r_0000000001
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Entrypoints[0].EnabledValue() {
+		t.Fatal("entrypoints[0] should default to enabled")
+	}
+	if cfg.Entrypoints[1].EnabledValue() {
+		t.Fatal("entrypoints[1] should be disabled")
+	}
+}

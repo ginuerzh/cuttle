@@ -184,6 +184,7 @@ export interface Entrypoint {
   match: string[];
   /** Ordered route bindings; probed bindings outrank probe-less ones. Empty means a draft. */
   routes: EntrypointRoute[];
+  enabled?: boolean;
 }
 
 /** One probe result of a binding; `last` is absent before the first run. */

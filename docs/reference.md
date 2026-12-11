@@ -69,6 +69,15 @@ Entrypoint ──► route bindings ──► Route ──► Node ──► Pro
   catchall never shadows a later `claude-fable-*`, wherever either is
   listed.
 - Globs are case-insensitive. `*` is the only wildcard.
+- A **disabled entrypoint** (`enabled: false`, the switch on each console card)
+  takes no part in that precedence: it claims no model, its probes stop running,
+  and a request that would have matched it falls through to the next matching
+  entrypoint — including a `*` catchall. Since attribution is resolved from the
+  current list, its past traffic also reads as the entrypoint that matches now,
+  both in the graph and under the Sessions `?entrypoint=` filter; re-enabling
+  restores it. A disabled entrypoint has no row in `GET /api/entrypoints/health`
+  and is absent from the compiled hop, so disabling the last enabled one leaves
+  every data-plane request failing (the gateway logs a warning at apply time).
 
 > Upgrading: configs that placed a specific entrypoint *below* a `*`
 > catchall (or below another broader entry) used to have requests silently
@@ -183,7 +192,7 @@ binding. A list of only probed bindings is valid; when every probe is ineligible
 the first probed binding still serves the request, an accepted fallback that
 never returns a 502 and never hands the request to a later entrypoint.
 
-`GET /api/entrypoints/health` reports each entrypoint's bindings in the same
+`GET /api/entrypoints/health` reports each **enabled** entrypoint's bindings in the same
 priority order, the binding that serves next (`active`) and the last probe
 result; see [Admin API](#admin-api). The console shows the same state on the
 Entrypoints page, where the binding that serves next is marked `●`, and as edge
@@ -483,7 +492,7 @@ when `admin.passwordHash` is set.
 | Providers | Provider type, API base URLs, keys, model catalog, disabled models, health probes |
 | Nodes | Provider (empty while drafting), one model, backup flag, weight, enabled switch |
 | Routes | Ordered node list, selection strategy and the retry budget (`retries` / `retryCodes`) |
-| Entrypoints | Ordered model globs and an ordered list of routes, each with an optional command probe edited on the entrypoint edge (empty while drafting) |
+| Entrypoints | Ordered model globs and an ordered list of routes, each with an optional command probe edited on the entrypoint edge (empty while drafting), and an enabled switch |
 | Gateway keys | Named data-plane credentials, per-key 24h/7d/30d usage, enable switches, rotation |
 | Sessions | Session history, timing, tokens, status and errors |
 | Usage | Per-provider local usage and upstream balance or quota windows |
@@ -764,6 +773,7 @@ for short debugging sessions and protect the log stream.
 ```yaml
 - id: e_2v8n5b1c7f
   name: fast
+  enabled: true
   match:
     - "claude-sonnet*"
     - "gpt-4.5*"
@@ -781,6 +791,7 @@ for short debugging sessions and protect the log stream.
 | `id` | yes | Immutable entrypoint id; assigned by the loader or the console |
 | `name` | yes | Unique display label |
 | `match` | yes | Non-empty list of client model globs |
+| `enabled` | no | Set `false` to stop claiming its models: requests fall through to the next matching entrypoint and its probes stop running |
 | `routes` | no | Ordered route bindings; an empty or absent list is a draft (the entrypoint then serves no traffic) |
 | `routes[].route` | yes | Existing route id (literal; see below) |
 | `routes[].probe` | no | Command probe; absent means the binding never probes and serves only when every probe fails |
@@ -1172,9 +1183,9 @@ DELETE        /api/captures/{id}
 PUT  /api/admin/password
 ```
 
-`GET /api/entrypoints/health` returns one row per entrypoint that has route
-bindings, in configuration order (a draft entrypoint has none and is absent), or
-`[]` when there are none:
+`GET /api/entrypoints/health` returns one row per **enabled** entrypoint that has
+route bindings, in configuration order (a draft entrypoint has none and is
+absent, and so is a disabled one), or `[]` when there are none:
 
 ```json
 [{"entrypointId":"e_2v8n5b1c7f","entrypointName":"fast",
@@ -1409,7 +1420,8 @@ cut is surfaced.
 
 `PUT /api/entrypoints` replaces the whole ordered list. Entrypoint order is
 precedence, so the list is edited and saved as one unit. Each entry carries its
-inline `routes: [{route, probe?}]` bindings; bindings have no id.
+inline `routes: [{route, probe?}]` bindings; bindings have no id. The optional
+`enabled` flag round-trips here, so a console toggle is one full-list save.
 
 `GET /api/topology/positions` returns the shared layout map and `PUT` replaces
 it. The layout lives in the `topology_positions` table of `stats.sqlite`.

@@ -63,8 +63,14 @@ func (s *Server) requestFilter(r *http.Request) (f stats.Filter, ok bool) {
 			if ep.ID != id {
 				continue
 			}
+			if !ep.EnabledValue() {
+				return f, false
+			}
 			f.ClientModelPatterns = ep.Match
 			for _, earlier := range sorted[:i] {
+				if !earlier.EnabledValue() {
+					continue
+				}
 				f.ClientModelExcludes = append(f.ClientModelExcludes, earlier.Match...)
 			}
 			found = true

@@ -60,6 +60,46 @@ const probeLessFallback: EntrypointHealth[] = [
 ];
 
 describe('EntrypointsPage', () => {
+  it('renders an enabled switch matching each entrypoint state', () => {
+    const mixed = {
+      ...config,
+      entrypoints: [
+        { id: 'e_0000000001', name: 'all', match: ['*'], routes: [{ route: 'r_0000000001' }] },
+        { id: 'e_0000000002', name: 'paused', match: ['claude-*'], routes: [{ route: 'r_0000000002' }], enabled: false },
+      ],
+    } as unknown as ConfigResponse;
+    const html = renderToStaticMarkup(<EntrypointsPage config={mixed} onReload={async () => undefined} />);
+    expect(html).toContain('aria-label="切换 all"');
+    expect(html).toContain('aria-label="切换 paused"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('aria-checked="false"');
+  });
+
+  it('warns when every entrypoint is disabled', () => {
+    const allOff = {
+      ...config,
+      entrypoints: [
+        { id: 'e_0000000001', name: 'all', match: ['*'], routes: [{ route: 'r_0000000001' }], enabled: false },
+        { id: 'e_0000000002', name: 'paused', match: ['claude-*'], routes: [{ route: 'r_0000000002' }], enabled: false },
+      ],
+    } as unknown as ConfigResponse;
+    const html = renderToStaticMarkup(<EntrypointsPage config={allOff} onReload={async () => undefined} />);
+    expect(html).toContain('所有入口均已禁用，所有数据面请求都会失败');
+
+    // One enabled entrypoint is enough, and an empty topology stays quiet.
+    const oneOn = {
+      ...allOff,
+      entrypoints: [{ ...allOff.entrypoints[0], enabled: true }],
+    } as unknown as ConfigResponse;
+    expect(renderToStaticMarkup(<EntrypointsPage config={oneOn} onReload={async () => undefined} />)).not.toContain(
+      '所有入口均已禁用，所有数据面请求都会失败',
+    );
+    const empty = { ...config, entrypoints: [] } as unknown as ConfigResponse;
+    expect(renderToStaticMarkup(<EntrypointsPage config={empty} onReload={async () => undefined} />)).not.toContain(
+      '所有入口均已禁用，所有数据面请求都会失败',
+    );
+  });
+
   it('labels an unconnected entrypoint', () => {
     const draft = {
       ...config,

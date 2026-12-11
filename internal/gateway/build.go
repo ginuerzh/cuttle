@@ -79,6 +79,9 @@ func buildHopGroup(cfg *gwconfig.Config, build string, catalog catalogInfo, log 
 	var rewriters []string
 	entries := make([]*xhop.HopEntry, 0, len(sortedEntrypoints)*(len(inboundGroups)+1))
 	for _, e := range sortedEntrypoints {
+		if !e.EnabledValue() {
+			continue
+		}
 		if len(e.Routes) == 0 {
 			// A draft entrypoint compiles against the shared zero-node hop and
 			// gains no inner group. It keeps its matcher (matched by the same

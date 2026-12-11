@@ -107,6 +107,24 @@ describe('EntrypointNode', () => {
     expect(html).toContain('anticon-gateway');
     expect(html).not.toContain('anticon-tag');
   });
+
+  it('dims a disabled entrypoint node', () => {
+    const props = {
+      id: 'entrypoint:paused',
+      type: 'entrypoint',
+      data: { kind: 'entrypoint', label: 'paused', disabled: true },
+      selected: false,
+      isConnectable: false,
+    } as unknown as NodeProps<GraphNode>;
+
+    const html = renderToStaticMarkup(
+      <ReactFlowProvider>
+        <EntrypointNode {...props} />
+      </ReactFlowProvider>,
+    );
+    expect(html).toContain('opacity:0.55');
+    expect(html).toContain('var(--gw-node-disabled-bg)');
+  });
 });
 
 describe('nodeMood', () => {

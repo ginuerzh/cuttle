@@ -177,3 +177,83 @@ describe('EntrypointsPage marker health in English', () => {
     }
   });
 });
+
+describe('EntrypointsPage enabled switch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setActiveLang('zh-CN');
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }) as unknown as typeof window.matchMedia;
+    getEntrypointHealthMock.mockImplementation(async () => []);
+    getSubagentHealthMock.mockImplementation(async () => []);
+    putEntrypointsMock.mockImplementation(async () => undefined);
+  });
+
+  it('toggles an entrypoint and persists the updated list', async () => {
+    const onReload = vi.fn(async () => undefined);
+    const cfg = {
+      ...config,
+      entrypoints: [
+        { id: 'e_0000000001', name: 'all', match: ['*'], routes: [{ route: 'r_0000000001' }] },
+        { id: 'e_0000000002', name: 'claude', match: ['claude-*'], routes: [{ route: 'r_0000000002' }], enabled: false },
+      ],
+    } as unknown as ConfigResponse;
+    const { container, root } = render(<EntrypointsPage config={cfg} onReload={onReload} />);
+    await settle();
+
+    const first = container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="切换 all"]');
+    const second = container.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="切换 claude"]');
+    if (!first || !second) throw new Error('entrypoint switches not found');
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    expect(second.getAttribute('aria-checked')).toBe('false');
+
+    act(() => {
+      first.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    expect(putEntrypointsMock).toHaveBeenCalledTimes(1);
+    expect(putEntrypointsMock).toHaveBeenCalledWith([
+      { id: 'e_0000000001', name: 'all', match: ['*'], routes: [{ route: 'r_0000000001' }], enabled: false },
+      { id: 'e_0000000002', name: 'claude', match: ['claude-*'], routes: [{ route: 'r_0000000002' }], enabled: false },
+    ]);
+    expect(onReload).toHaveBeenCalledTimes(1);
+    root.unmount();
+  });
+
+  it('locks every switch while a save is in flight', async () => {
+    const onReload = vi.fn(async () => undefined);
+    let release: (() => void) | undefined;
+    putEntrypointsMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = () => resolve();
+        }),
+    );
+    const { container, root } = render(<EntrypointsPage config={config} onReload={onReload} />);
+    await settle();
+
+    const switches = () => Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="switch"]'));
+    expect(switches()).toHaveLength(2);
+
+    act(() => {
+      switches()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    // The replacement list is built from the rendered config, so a second save
+    // started before the first reload lands would re-enable what the first one
+    // disabled. Every switch waits for the in-flight save.
+    expect(putEntrypointsMock).toHaveBeenCalledTimes(1);
+    expect(switches().map((s) => s.disabled)).toEqual([true, true]);
+
+    release!();
+    await settle();
+    await settle();
+    expect(switches().map((s) => s.disabled)).toEqual([false, false]);
+    root.unmount();
+  });
+});
