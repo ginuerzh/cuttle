@@ -434,7 +434,12 @@ Open the overview, select a node, flip the capture switch on: the node's card ga
 (Filled in per task as each completes: date/status, repo + commit SHA, files changed, tests/commands and results, review findings and fixes, deferred items.)
 
 ### Task 1 record
-- (pending)
+- Date/status: 2026-12-12, done.
+- Repo + commit: cuttle `60f716412cd9e4cee72c3b591505970cf1d20273` (`feat(capture): add node and provider rule dimensions`); this record lands in the follow-up docs commit.
+- Files changed: `internal/capture/capture.go` (Rule Node/Provider fields, AddRule/Start signatures, AND checks in the scan), `internal/rewriter/rewriter.go` (passes opts.Node/Provider to Start), `internal/admin/handlers_capture.go` (compiling call site with empty node/provider — Task 2 owns the real input/validation), `internal/capture/capture_test.go` (new TestRuleNodeProviderMatching/TestRuleDimensionsAreAND/TestRuleNodeProviderJSON + existing calls updated), `internal/stats/recorder_test.go` and `internal/gateway/reload_test.go` (test call sites updated to the new signatures, assertions unchanged).
+- Tests/commands: RED `GOWORK=off go test ./internal/capture/ -run TestRule -count=1` failed to build (too many arguments / undefined Rule.Node) as expected; GREEN `GOWORK=off go test ./internal/capture/ ./internal/rewriter/ -count=1` ok; `GOWORK=off go build ./... && GOWORK=off go vet ./...` clean; full suite `GOWORK=off go test ./... -count=1` all packages ok.
+- Review findings/fixes: none yet (review is dispatched separately).
+- Deferred: admin node/provider input fields + existence validation (Task 2); no behaviour change for existing route+model rules (empty dimensions unconstrained).
 
 ### Task 2 record
 - (pending)
