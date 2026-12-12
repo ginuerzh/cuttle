@@ -160,7 +160,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		Retries:    ro.Retries,
 	}
 	req.URI, req.Method, req.ClientIP, req.UserAgent, req.Upstream = requestContext(&ro)
-	req.SubagentSource, req.Subagent = agent.Classify(clientRequestHeaders(&ro))
+	clientHeaders := clientRequestHeaders(&ro)
+	req.SubagentSource, req.Subagent = agent.Classify(clientHeaders)
+	req.ConversationID, req.AgentID = agent.SessionIdentity(clientHeaders)
 	req.GatewayKey = GatewayKeyIDFromContext(ctx)
 	if req.ID == "" {
 		req.ID = fmt.Sprintf("%d", time.Now().UnixNano())
@@ -197,6 +199,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		req.SawDone = fact.SawDone
 		if req.Error == "" && fact.UpstreamError != "" {
 			req.Error = fact.UpstreamError
+		}
+		if !req.Subagent && fact.ConversationTitle != "" {
+			req.ConversationTitle = fact.ConversationTitle
 		}
 	}
 	req.ErrorClass = ClassifyError(req.Status, req.Error, req.ErrorStage)
@@ -250,6 +255,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	if err := r.store.Insert(ctx, req); err != nil {
 		r.log.Errorf("stats: insert %s: %v", req.ID, err)
 		return err
+	}
+	if req.ConversationID != "" && req.ConversationTitle != "" && r.facts != nil {
+		r.facts.MarkConversationTitled(req.ConversationID)
 	}
 	if cap != nil {
 		if err := r.store.PutCapture(ctx, req.ID, cap); err != nil {
