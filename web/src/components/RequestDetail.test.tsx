@@ -514,18 +514,24 @@ describe('RequestDetail structured previews', () => {
     expect(html).toContain('结构');
   });
 
-  it('renders the tree by default with keys and scalar values', () => {
-    const html = withBody('{"model":"m1","max_tokens":64}');
-    expect(html).toContain('model');
-    expect(html).toContain('m1');
-    expect(html).toContain('max_tokens');
+  it('folds previews by default like the header panels: the body is not rendered open', () => {
+    const html = withBody('{"sentinel_key":"sentinel_val","max_tokens":64}');
+    // Collapsed Collapse bodies are not mounted, so neither the tree
+    // keys nor the raw JSON appear in the SSR markup.
+    expect(html).not.toContain('sentinel_key');
+    expect(html).not.toContain('sentinel_val');
+    expect(html).not.toContain('max_tokens');
+    expect(html).not.toContain('{&quot;sentinel_key&quot;:&quot;sentinel_val&quot;');
   });
 
   it('falls back to raw text with no toggle when the body does not parse', () => {
-    const html = withBody('{"model":"m1","max_to');
-    // renderToStaticMarkup escapes the quotes in the raw <pre> text.
-    expect(html).toContain('{&quot;model&quot;:&quot;m1&quot;,&quot;max_to');
+    const html = withBody('{"sentinel_key":"sentinel_val","max_to');
+    // Folded by default, so the raw text is not mounted either; the
+    // toggle segment (结构) must be absent — body renders raw once opened
+    // (covered by the DOM tests).
+    expect(html).not.toContain('sentinel_val');
     expect(html).not.toContain('结构');
+    expect(html).toContain('原始请求');
   });
 
   it('parses SSE payloads instead of showing the framing', () => {
@@ -537,26 +543,13 @@ describe('RequestDetail structured previews', () => {
             reason: 'mode:errors',
             createdAt: '2026-11-06T00:00:00Z',
             sseEvents: 1,
-            sseFirstOriginal: 'event: message\ndata: {"id":"chatcmpl-1","object":"chat.completion.chunk"}\n\n',
+            sseFirstOriginal: 'event: message\ndata: {"id":"chatcmpl-sse-1","object":"chat.completion.chunk"}\n\n',
           },
         }}
       />,
     );
-    expect(html).toContain('chatcmpl-1');
+    // Folded by default: no payload content and no framing in the SSR markup.
+    expect(html).not.toContain('chatcmpl-sse-1');
     expect(html).not.toContain('data: {');
-  });
-
-  it('carries the full long string on the leaf tooltip', () => {
-    const long = 'x'.repeat(120);
-    const html = withBody(JSON.stringify({ s: long }));
-    expect(html).toContain(`title="${long}"`);
-  });
-
-  it('keeps a dotted key distinct from the nested path in the tooltip lookup', () => {
-    const long = 'y'.repeat(120);
-    const html = withBody(JSON.stringify({ 'a.b': long, a: { b: 'short' } }));
-    // Exactly one tooltip, on the flat dotted leaf; the nested `a.b` leaf is
-    // short and must not inherit it (unescaped paths collide at `$.a.b`).
-    expect(html.split(`title="${long}"`).length - 1).toBe(1);
   });
 });

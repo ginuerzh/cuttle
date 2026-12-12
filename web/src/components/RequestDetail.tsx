@@ -57,7 +57,7 @@ function Preview({
   const rawBody = (
     <pre
       style={{
-        margin: '4px 0 0',
+        margin: 0,
         padding: 8,
         whiteSpace: 'pre-wrap',
         wordBreak: 'break-all',
@@ -69,42 +69,50 @@ function Preview({
   );
 
   return (
-    <div style={{ marginBottom: 12 }}>
-      <Space size={8}>
-        <Typography.Text strong>{label}</Typography.Text>
-        {truncated ? <TruncatedHint /> : null}
-        {parseable ? (
-          <Segmented
-            size="small"
-            value={mode}
-            onChange={(v) => setMode(v as PreviewMode)}
-            options={[
-              { value: 'raw', label: t('原文') },
-              { value: 'tree', label: t('结构') },
-            ]}
-          />
-        ) : null}
-      </Space>
-      {effectiveMode === 'tree' && parsed !== undefined ? (
-        <div
-          style={{
-            margin: '4px 0 0',
-            padding: 8,
-            ...previewBox,
-          }}
-        >
-          <Tree
-            showLine={false}
-            blockNode
-            treeData={toTreeData(parsed)}
-            defaultExpandedKeys={initialExpandedKeys(parsed)}
-            titleRender={(node) => nodeTitle(node, parsed)}
-          />
-        </div>
-      ) : (
-        rawBody
-      )}
-    </div>
+    <Collapse
+      style={{ marginBottom: 12 }}
+      items={[
+        {
+          key: label,
+          label: (
+            <Space size={8}>
+              <Typography.Text strong>{label}</Typography.Text>
+              {truncated ? <TruncatedHint /> : null}
+              {parseable ? (
+                <Segmented
+                  size="small"
+                  value={mode}
+                  onChange={(v) => setMode(v as PreviewMode)}
+                  options={[
+                    { value: 'raw', label: t('原文') },
+                    { value: 'tree', label: t('结构') },
+                  ]}
+                />
+              ) : null}
+            </Space>
+          ),
+          children:
+            effectiveMode === 'tree' && parsed !== undefined ? (
+              <div
+                style={{
+                  padding: 8,
+                  ...previewBox,
+                }}
+              >
+                <Tree
+                  showLine={false}
+                  blockNode
+                  treeData={toTreeData(parsed)}
+                  defaultExpandedKeys={initialExpandedKeys(parsed)}
+                  titleRender={(node) => nodeTitle(node, parsed)}
+                />
+              </div>
+            ) : (
+              rawBody
+            ),
+        },
+      ]}
+    />
   );
 }
 

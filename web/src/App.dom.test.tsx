@@ -207,6 +207,10 @@ describe('NodePanel activity list', () => {
     expect(sw.getAttribute('aria-label')).toBe('捕获');
     expect(sw.getAttribute('aria-checked')).toBe('false');
 
+    // The switch carries a visible text label beside it, not only aria-label.
+    const labelText = Array.from(container.querySelectorAll('span')).some((s) => s.textContent?.trim() === '捕获');
+    expect(labelText).toBe(true);
+
     listCaptureRulesMock.mockImplementation(async () => [exact]);
     click(sw);
     await settle();

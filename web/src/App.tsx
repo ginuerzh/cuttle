@@ -541,14 +541,17 @@ export function NodePanel({
         <Typography.Text strong>{translate('最近会话')}</Typography.Text>
         <Space size={8}>
           {scope ? (
-            <Switch
-              size="small"
-              checked={exactScopeRules(rules, scope.kind, scope.id).length > 0}
-              loading={captureBusy}
-              aria-label={translate('捕获')}
-              title={translate('捕获')}
-              onChange={(on) => void toggleCapture(on)}
-            />
+            <Space size={6}>
+              <Typography.Text>{translate('捕获')}</Typography.Text>
+              <Switch
+                size="small"
+                checked={exactScopeRules(rules, scope.kind, scope.id).length > 0}
+                loading={captureBusy}
+                aria-label={translate('捕获')}
+                title={translate('捕获')}
+                onChange={(on) => void toggleCapture(on)}
+              />
+            </Space>
           ) : null}
           <Button
             size="small"
