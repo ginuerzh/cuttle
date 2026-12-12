@@ -458,4 +458,9 @@ Open the overview, select a node, flip the capture switch on: the node's card ga
 - Deferred: live eye-check of toggle + badge against a running server (Task 4); Task 2 review's tick-path test hardening stays deferred per controller.
 
 ### Task 4 record
-- (pending)
+- Date/status: 2026-12-12, done (verification + final review).
+- Repo + commits: cuttle `60f71641` (T1) `ca5b6ae9` (T1 record) `ba4ea3e5` (T2) `85ec3fcb` (T2 record) `921a75cd` (T3) `4de4e269` (T3 record) `2b0573bc` (T3 fix round 1); this record lands in the follow-up docs commit.
+- Files changed: none in Task 4 itself (verification only).
+- Tests/commands (controller-run, independent of implementer claims): `cd web && npm test` 60 files / 612 tests pass; `npx tsc --noEmit` clean; `npm run build` ok. `GOWORK=off go build ./... && GOWORK=off go vet ./...` clean; `GOWORK=off go test ./... -count=1` all 17 packages pass.
+- Review findings/fixes: T1 Approved (1 minor: rewriter forwarding unpinned — also-deferred at final triage); T2 Approved (controller ruling: route+clientModel rules never count as exact scopes — applied in T3 to backend Scopes() + frontend exactScopeRules with tests; tick-path test hardening also-deferred); T3 round 1 Needs fixes (blocker: overview `captureRules=[]` shadowed panel load; Important: sequential-delete wedge; Minor: edge-shaped ids accepted) → fix round 1 `2b0573bc` → scoped re-review clean (3/3 ADDRESSED). Final whole-branch review: SHIP; remaining follow-ups tracked, not blockers: on-path success toast before refetch, predicate copy #3 in App.tsx projection, handleReset not clearing captureRules, empty-suffix captureScopeOf guard, delete-404-as-success on off-path.
+- Deferred: live eye-check (toggle→badge→decrement→Sessions against a running server) NOT done — unit/DOM/SSR evidence covers each link separately; no visual verification claimed. Rewriter-forwarding pin test (T1 minor) and tick-path pin (T2 minor) also-deferred per final triage.
