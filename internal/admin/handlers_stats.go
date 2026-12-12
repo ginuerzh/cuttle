@@ -231,6 +231,72 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, seriesResponse{Bucket: bucket.String(), Points: nonNilPoints(series.Points)})
 }
 
+func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
+	if s.stats == nil {
+		writeError(w, http.StatusServiceUnavailable, "stats disabled")
+		return
+	}
+	if msg := validateRequestFilters(r); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	q := r.URL.Query()
+	groupBy := q.Get("groupBy")
+	if groupBy == "" {
+		groupBy = "node"
+	}
+	if !stats.ValidBreakdownGroupBy(groupBy) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid groupBy %q", groupBy))
+		return
+	}
+	limit := atoi(q.Get("limit"))
+	if limit <= 0 {
+		limit = 6
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	compare := q.Get("compare") == "1"
+
+	f, ok := s.requestFilter(r)
+	if !ok {
+		writeJSON(w, http.StatusOK, stats.BreakdownResult{
+			GroupBy: groupBy,
+			Items:   []stats.BreakdownItem{},
+		})
+		return
+	}
+	res, err := s.stats.Breakdown(r.Context(), f, stats.BreakdownOptions{
+		GroupBy: groupBy,
+		Limit:   limit,
+		Compare: compare,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if res.Items == nil {
+		res.Items = []stats.BreakdownItem{}
+	}
+	if len(res.Items) > 0 && (groupBy == "node" || groupBy == "provider" || groupBy == "route" || groupBy == "gateway_key") {
+		labels := s.newLabelSet(r.Context())
+		for i := range res.Items {
+			key := res.Items[i].Key
+			switch groupBy {
+			case "node":
+				res.Items[i].Label = labels.node(key)
+			case "provider":
+				res.Items[i].Label = labels.provider(key)
+			case "route":
+				res.Items[i].Label = labels.route(key)
+			case "gateway_key":
+				res.Items[i].Label = labels.gatewayKey(key)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // nonNilPoints keeps the payload an array, never null.
 func nonNilPoints(points []stats.SeriesPoint) []stats.SeriesPoint {
 	if points == nil {
