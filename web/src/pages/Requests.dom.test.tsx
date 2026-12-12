@@ -24,6 +24,52 @@ const emptyBreakdown: BreakdownResponse = {
 
 vi.mock('../api/client', () => ({
   getRequests: vi.fn(async () => []),
+  getRequest: vi.fn(async (id: string) => ({
+    requestId: id,
+    sid: id,
+    ts: '2026-12-11T10:00:00Z',
+    provider: 'p_0000000001',
+    providerName: 'DeepSeek 官方',
+    node: 'n_0000000001',
+    nodeName: 'ds-fast',
+    route: 'r_0000000001',
+    routeName: 'strong',
+    gatewayKey: '',
+    gatewayKeyName: '',
+    protocol: 'anthropic',
+    model: 'm1',
+    clientModel: 'claude-sonnet',
+    effort: 'none',
+    status: 200,
+    durationMs: 120,
+    inputTokens: 10000,
+    outputTokens: 300,
+    cachedTokens: 4000,
+    stream: true,
+    bytesIn: 100,
+    bytesOut: 200,
+  })),
+  getConversations: vi.fn(async () => ({ conversations: [], ungroupedCount: 0 })),
+  getConversationDetail: vi.fn(async () => ({
+    conversationId: 'conv-1',
+    title: 'Fix SQLite lock',
+    firstTs: '2026-12-11T10:00:00Z',
+    lastTs: '2026-12-11T10:15:00Z',
+    turns: 2,
+    mainTurns: 2,
+    subagentTurns: 0,
+    errors: 0,
+    retries: 0,
+    truncated: 0,
+    inputTokens: 52000,
+    outputTokens: 900,
+    cachedTokens: 14000,
+    cacheHitRate: 0.27,
+    peakInput: 40000,
+    distinctNodes: 1,
+    compactions: 1,
+    turnsList: [],
+  })),
   getBreakdown: vi.fn(async () => emptyBreakdown),
   getSeries: vi.fn(async () => ({ bucket: '2m0s', points: [] })),
   getAlerts: vi.fn(async () => []),
@@ -43,7 +89,7 @@ vi.mock('../api/client', () => ({
   ]),
 }));
 
-import { createCaptureRule, getBreakdown, getRequests, getSeries } from '../api/client';
+import { createCaptureRule, getBreakdown, getConversationDetail, getConversations, getRequest, getRequests, getSeries } from '../api/client';
 import { RequestsPage } from './Requests';
 import { setActiveLang } from '../i18n';
 
@@ -55,6 +101,9 @@ const getRequestsMock = vi.mocked(getRequests);
 const getBreakdownMock = vi.mocked(getBreakdown);
 const getSeriesMock = vi.mocked(getSeries);
 const createCaptureMock = vi.mocked(createCaptureRule);
+const getConversationsMock = vi.mocked(getConversations);
+const getConversationDetailMock = vi.mocked(getConversationDetail);
+const getRequestMock = vi.mocked(getRequest);
 
 const config = {
   gateway: { listen: ':8787' },
@@ -357,5 +406,127 @@ describe('RequestsPage capture rule', () => {
 
     const startBtn = buttonByText(document.body, '开始捕获');
     expect(startBtn.textContent?.replace(/\s+/g, '')).toBe('开始捕获');
+  });
+});
+
+describe('RequestsPage conversations view and focus mode', () => {
+  beforeEach(resetEnv);
+
+  it('switches to 对话 view, enters single-conversation focus mode, opens turn detail, and exits cleanly', async () => {
+    const convId = 'abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567777';
+    getConversationsMock.mockResolvedValue({
+      conversations: [
+        {
+          conversationId: convId,
+          title: 'Debug context growth curve',
+          firstTs: '2026-12-11T10:00:00Z',
+          lastTs: '2026-12-11T10:15:00Z',
+          turns: 2,
+          mainTurns: 2,
+          subagentTurns: 0,
+          errors: 0,
+          retries: 0,
+          truncated: 0,
+          inputTokens: 52000,
+          outputTokens: 900,
+          cachedTokens: 14000,
+          cacheHitRate: 0.27,
+          peakInput: 40000,
+          distinctNodes: 1,
+          compactions: 1,
+        },
+      ],
+      ungroupedCount: 3,
+    });
+    getConversationDetailMock.mockResolvedValue({
+      conversationId: convId,
+      title: 'Debug context growth curve',
+      firstTs: '2026-12-11T10:00:00Z',
+      lastTs: '2026-12-11T10:15:00Z',
+      turns: 2,
+      mainTurns: 2,
+      subagentTurns: 0,
+      errors: 0,
+      retries: 0,
+      truncated: 0,
+      inputTokens: 52000,
+      outputTokens: 900,
+      cachedTokens: 14000,
+      cacheHitRate: 0.27,
+      peakInput: 40000,
+      distinctNodes: 1,
+      compactions: 1,
+      turnsList: [
+        {
+          turn: 1,
+          requestId: 'turn-req-1',
+          ts: '2026-12-11T10:00:00Z',
+          status: 200,
+          durationMs: 1100,
+          inputTokens: 40000,
+          outputTokens: 500,
+          cachedTokens: 10000,
+          inWindow: false,
+        },
+        {
+          turn: 2,
+          requestId: 'turn-req-2',
+          ts: '2026-12-11T10:15:00Z',
+          status: 200,
+          durationMs: 900,
+          inputTokens: 12000,
+          outputTokens: 400,
+          cachedTokens: 4000,
+          compactionDrop: true,
+          inWindow: true,
+        },
+      ],
+    });
+
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    // Switch L4 Segmented from 请求 to 对话
+    const switchEl = container.querySelector('[data-role="requests-view-switch"]');
+    const convSeg = Array.from(switchEl?.querySelectorAll<HTMLElement>('.ant-segmented-item') ?? []).find(
+      (el) => el.textContent?.trim() === '对话',
+    );
+    expect(convSeg).toBeTruthy();
+    click(convSeg!);
+    await settle();
+
+    expect(getConversationsMock).toHaveBeenCalled();
+    expect(container.textContent).toContain('Debug context growth curve');
+
+    // Click conversation card -> focus mode
+    const card = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find((el) =>
+      el.textContent?.includes('Debug context growth curve'),
+    );
+    expect(card).toBeTruthy();
+    click(card!);
+    await settle();
+
+    expect(window.location.search).toContain(`conversation=${convId}`);
+    expect(getConversationDetailMock).toHaveBeenCalledWith(convId, expect.anything());
+    expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeTruthy();
+
+    // Active chip displays conversation title
+    const chip = container.querySelector('[data-chip="conversation"]');
+    expect(chip?.textContent).toContain('Debug context growth curve');
+
+    // Clicking T2 bar in ConversationCurve opens RequestDetailDrawer
+    const bar2 = container.querySelector('[data-testid="turn-bar-2"]');
+    expect(bar2).toBeTruthy();
+    click(bar2!);
+    await settle();
+    expect(getRequestMock).toHaveBeenCalledWith('turn-req-2');
+
+    // Close Active Chip exits focus mode cleanly
+    const closeBtn = chip?.querySelector('.ant-tag-close-icon') as HTMLElement;
+    click(closeBtn);
+    await settle();
+
+    expect(window.location.search).not.toContain('conversation=');
+    expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeNull();
   });
 });
