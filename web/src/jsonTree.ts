@@ -1,6 +1,6 @@
 import type { DataNode } from 'antd/es/tree';
 
-const STRING_PREVIEW_LENGTH = 80;
+export const STRING_PREVIEW_LENGTH = 80;
 
 /** Escapes path metacharacters in an object key so node keys stay unambiguous. */
 function escapeKey(key: string): string {

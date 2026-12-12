@@ -6,7 +6,7 @@ import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
 import { formatCount } from '../format';
-import { initialExpandedKeys, lookupPathValue, parsePreview, toTreeData } from '../jsonTree';
+import { initialExpandedKeys, lookupPathValue, parsePreview, STRING_PREVIEW_LENGTH, toTreeData } from '../jsonTree';
 import { translate as t } from '../i18n';
 import { errorClassLabel, statusLabel } from '../requestLabels';
 import { formatDateTime, formatDurationMs } from '../time';
@@ -15,8 +15,6 @@ import { IconAction } from './IconAction';
 import { StatusHint, TruncatedHint } from './statusIcons';
 
 type PreviewMode = 'raw' | 'tree';
-
-const STRING_PREVIEW_LENGTH = 80;
 
 const previewBox = {
   maxHeight: 220,
@@ -383,14 +381,14 @@ export function RequestDetail({ request }: { request: RequestRow }) {
           ) : null}
           {hasPreview ? (
             <>
-              <Preview key={`${request.requestId}:${t('原始请求')}`} label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />
-              <Preview key={`${request.requestId}:${t('改写后请求')}`} label={t('改写后请求')} text={cap.requestRewritten} truncated={isTruncated(cap, 'requestRewritten')} />
-              <Preview key={`${request.requestId}:${t('原始响应')}`} label={t('原始响应')} text={cap.responseOriginal} truncated={isTruncated(cap, 'responseOriginal')} />
-              <Preview key={`${request.requestId}:${t('改写后响应')}`} label={t('改写后响应')} text={cap.responseRewritten} truncated={isTruncated(cap, 'responseRewritten')} />
-              <Preview key={`${request.requestId}:${t('SSE 首事件（原始）')}`} label={t('SSE 首事件（原始）')} text={cap.sseFirstOriginal} truncated={isTruncated(cap, 'sseFirstOriginal')} isSSE />
-              <Preview key={`${request.requestId}:${t('SSE 首事件（改写后）')}`} label={t('SSE 首事件（改写后）')} text={cap.sseFirstRewritten} truncated={isTruncated(cap, 'sseFirstRewritten')} isSSE />
-              <Preview key={`${request.requestId}:${t('SSE 末事件（原始）')}`} label={t('SSE 末事件（原始）')} text={cap.sseLastOriginal} truncated={isTruncated(cap, 'sseLastOriginal')} isSSE />
-              <Preview key={`${request.requestId}:${t('SSE 末事件（改写后）')}`} label={t('SSE 末事件（改写后）')} text={cap.sseLastRewritten} truncated={isTruncated(cap, 'sseLastRewritten')} isSSE />
+              <Preview key={`${request.requestId}:requestOriginal`} label={t('原始请求')} text={cap.requestOriginal} truncated={isTruncated(cap, 'requestOriginal')} />
+              <Preview key={`${request.requestId}:requestRewritten`} label={t('改写后请求')} text={cap.requestRewritten} truncated={isTruncated(cap, 'requestRewritten')} />
+              <Preview key={`${request.requestId}:responseOriginal`} label={t('原始响应')} text={cap.responseOriginal} truncated={isTruncated(cap, 'responseOriginal')} />
+              <Preview key={`${request.requestId}:responseRewritten`} label={t('改写后响应')} text={cap.responseRewritten} truncated={isTruncated(cap, 'responseRewritten')} />
+              <Preview key={`${request.requestId}:sseFirstOriginal`} label={t('SSE 首事件（原始）')} text={cap.sseFirstOriginal} truncated={isTruncated(cap, 'sseFirstOriginal')} isSSE />
+              <Preview key={`${request.requestId}:sseFirstRewritten`} label={t('SSE 首事件（改写后）')} text={cap.sseFirstRewritten} truncated={isTruncated(cap, 'sseFirstRewritten')} isSSE />
+              <Preview key={`${request.requestId}:sseLastOriginal`} label={t('SSE 末事件（原始）')} text={cap.sseLastOriginal} truncated={isTruncated(cap, 'sseLastOriginal')} isSSE />
+              <Preview key={`${request.requestId}:sseLastRewritten`} label={t('SSE 末事件（改写后）')} text={cap.sseLastRewritten} truncated={isTruncated(cap, 'sseLastRewritten')} isSSE />
             </>
           ) : (
             <Typography.Text type="secondary">{t('预览为空')}</Typography.Text>

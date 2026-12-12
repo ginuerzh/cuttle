@@ -68,6 +68,7 @@ describe('RequestDetail preview toggle', () => {
       segment(host, '结构')?.click();
     });
     expect(host.textContent).toContain('model');
+    expect(host.textContent).not.toContain('{"model":"m1"}');
 
     await act(async () => {
       root.unmount();
