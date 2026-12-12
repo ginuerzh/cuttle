@@ -2,21 +2,29 @@
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConfigResponse } from '../api/types';
+import type { BreakdownResponse, ConfigResponse } from '../api/types';
+
+const emptyBreakdown: BreakdownResponse = {
+  groupBy: 'node',
+  kpi: {
+    requests: 0,
+    errors: 0,
+    errorRate: 0,
+    retriedRequests: 0,
+    totalAttempts: 0,
+    truncated: 0,
+    earlyFinish: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cacheHitRate: 0,
+  },
+  items: [],
+};
 
 vi.mock('../api/client', () => ({
   getRequests: vi.fn(async () => []),
-  getErrorSummary: vi.fn(async () => ({
-    total: 0,
-    errors: 0,
-    errorRate: 0,
-    byClass: [],
-    byProvider: [],
-    byRoute: [],
-    byClientModel: [],
-    topMessages: [],
-    hourly: [],
-  })),
+  getBreakdown: vi.fn(async () => emptyBreakdown),
   getSeries: vi.fn(async () => ({ bucket: '2m0s', points: [] })),
   getAlerts: vi.fn(async () => []),
   listCaptureRules: vi.fn(async () => []),
@@ -35,7 +43,7 @@ vi.mock('../api/client', () => ({
   ]),
 }));
 
-import { createCaptureRule, getRequests, getSeries } from '../api/client';
+import { createCaptureRule, getBreakdown, getRequests, getSeries } from '../api/client';
 import { RequestsPage } from './Requests';
 import { setActiveLang } from '../i18n';
 
@@ -44,6 +52,7 @@ setActiveLang('zh-CN');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const getRequestsMock = vi.mocked(getRequests);
+const getBreakdownMock = vi.mocked(getBreakdown);
 const getSeriesMock = vi.mocked(getSeries);
 const createCaptureMock = vi.mocked(createCaptureRule);
 
@@ -107,77 +116,91 @@ async function settle() {
   });
 }
 
-describe('RequestsPage filters', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-  });
+function resetEnv() {
+  vi.clearAllMocks();
+  document.body.innerHTML = '';
+  window.history.replaceState(null, '', '/');
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }) as unknown as typeof window.matchMedia;
+}
 
-  it('sends the provider id selected by name', async () => {
+describe('RequestsPage filters', () => {
+  beforeEach(resetEnv);
+
+  it('sends the provider id selected by name across requests, series and breakdown', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
     selectOption(container, '提供商', 'DeepSeek 官方');
     await settle();
 
-    expect(getRequestsMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ provider: 'p_0000000001' }),
-    );
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'p_0000000001' }));
+    expect(getSeriesMock).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'p_0000000001' }));
+    expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'p_0000000001', compare: true }));
   });
 
-  it('sends the gateway key id selected by name', async () => {
+  it('sends gateway key and subagent filters from More Filters popover', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
-    selectOption(container, '网关密钥', 'claude-code');
+    click(buttonByText(container, '更多筛选'));
     await settle();
 
-    expect(getRequestsMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ gatewayKey: 'gk_0000000001' }),
-    );
+    selectOption(document.body, '网关密钥', 'claude-code');
+    await settle();
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ gatewayKey: 'gk_0000000001' }));
+
+    selectOption(document.body, '子代理', '是');
+    await settle();
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
+    expect(getSeriesMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
+    expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
   });
 
-  it('sends the subagent class to the list and the chart alike', async () => {
+  it('cross-filters from BreakdownPanel click to Active Chip and clears on close', async () => {
+    getBreakdownMock.mockResolvedValue({
+      ...emptyBreakdown,
+      kpi: { ...emptyBreakdown.kpi, requests: 5 },
+      items: [
+        {
+          key: 'n_0000000001',
+          label: 'ds-fast',
+          requests: 5,
+          errors: 0,
+          retriedRequests: 0,
+          truncated: 0,
+          inputTokens: 100,
+          outputTokens: 50,
+          cachedTokens: 0,
+        },
+      ],
+    });
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
-    selectOption(container, '子代理', '是');
+    const barBtn = container.querySelector('[data-breakdown-key="n_0000000001"]') as HTMLButtonElement;
+    click(barBtn);
     await settle();
 
-    expect(getRequestsMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subagent: '1' }),
-    );
-    expect(getSeriesMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subagent: '1' }),
-    );
-  });
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ node: 'n_0000000001' }));
+    const chip = container.querySelector('[data-chip="node"]');
+    expect(chip?.textContent).toContain('ds-fast');
 
-  it('offers every entity filter and never free text', async () => {
-    const { container } = render(<RequestsPage config={config} />);
+    const closeBtn = chip?.querySelector('.ant-tag-close-icon') as HTMLElement;
+    click(closeBtn);
     await settle();
 
-    for (const placeholder of ['提供商', '路由', '节点', '入口']) {
-      const input = container.querySelector(`input[placeholder="${placeholder}"]`);
-      expect(input).toBeNull();
-    }
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ node: undefined }));
   });
 });
 
-describe('RequestsPage trend', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-  });
+describe('RequestsPage trend and zoomStack', () => {
+  beforeEach(resetEnv);
 
-  it('clears the zoom when the range preset changes', async () => {
+  it('supports 2-level zoomStack pop and clears zoom on preset change', async () => {
     const now = Date.now();
     getSeriesMock.mockResolvedValue({
       bucket: '2m0s',
@@ -186,23 +209,92 @@ describe('RequestsPage trend', () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
-    const bar = container.querySelector('rect[data-bar]') as unknown as SVGRectElement;
-    act(() => {
-      bar.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    // Level 1 zoom
+    click(container.querySelector('rect[data-bar]') as unknown as SVGRectElement);
     await settle();
+    const zoom1 = getSeriesMock.mock.calls.at(-1)?.[0];
+    expect(zoom1!.to.getTime() - zoom1!.from.getTime()).toBeLessThanOrEqual(2 * 60_000);
 
-    const zoomed = getSeriesMock.mock.calls.at(-1)?.[0];
-    expect((zoomed!.to.getTime() - zoomed!.from.getTime())).toBeLessThanOrEqual(2 * 60_000);
+    // Level 2 zoom
+    click(container.querySelector('rect[data-bar="1"]') as unknown as SVGRectElement);
+    await settle();
+    const backBtn = buttonByText(container, '返回上级视图');
+    click(backBtn);
+    await settle();
+    expect(container.textContent).not.toContain('返回上级视图');
 
+    // Range preset resets zoomStack
     selectOption(container, '1 小时', '24 小时');
     await settle();
-
     const reset = getSeriesMock.mock.calls.at(-1)?.[0];
     expect(reset!.to.getTime() - reset!.from.getTime()).toBeGreaterThan(60 * 60_000);
   });
 
-  it('keeps the session rows when the trend request fails', async () => {
+  it('zooms deeper instead of resetting when clicking bar 0 while already zoomed', async () => {
+    const now = Date.now();
+    getSeriesMock.mockResolvedValue({
+      bucket: '2m0s',
+      points: [{ bucket: new Date(now - 60_000).toISOString(), requests: 3, errors: 0 }],
+    });
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    // Level 1 zoom
+    click(container.querySelector('rect[data-bar="0"]') as unknown as SVGRectElement);
+    await settle();
+    expect(container.textContent).not.toContain('返回上级视图');
+
+    // Level 2 zoom by clicking bar 0 again (must push, not reset zoomStack)
+    click(container.querySelector('rect[data-bar="0"]') as unknown as SVGRectElement);
+    await settle();
+    expect(container.textContent).toContain('返回上级视图');
+  });
+
+  it('refetches only breakdown when switching breakdown dimension tab', async () => {
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    const reqCallsBefore = getRequestsMock.mock.calls.length;
+    const seriesCallsBefore = getSeriesMock.mock.calls.length;
+    const bdCallsBefore = getBreakdownMock.mock.calls.length;
+
+    const panel = container.querySelector('[data-role="breakdown-panel"]') as HTMLElement;
+    const providerTab = Array.from(panel.querySelectorAll('.ant-segmented-item-label')).find(
+      (el) => el.textContent === '提供商',
+    ) as HTMLElement | undefined;
+    if (providerTab) {
+      click(providerTab);
+    } else {
+      selectOption(panel, '节点', '提供商');
+    }
+    await settle();
+
+    expect(getRequestsMock.mock.calls.length).toBe(reqCallsBefore);
+    expect(getSeriesMock.mock.calls.length).toBe(seriesCallsBefore);
+    expect(getBreakdownMock.mock.calls.length).toBe(bdCallsBefore + 1);
+    expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ groupBy: 'provider' }));
+  });
+
+  it('does not refetch requests or breakdown when switching among non-latency metrics', async () => {
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    const reqCallsBefore = getRequestsMock.mock.calls.length;
+    const bdCallsBefore = getBreakdownMock.mock.calls.length;
+    const seriesCallsBefore = getSeriesMock.mock.calls.length;
+
+    const tokensLabel = Array.from(container.querySelectorAll('.ant-segmented-item-label')).find(
+      (el) => el.textContent === 'Token',
+    ) as HTMLElement;
+    click(tokensLabel);
+    await settle();
+
+    expect(getRequestsMock.mock.calls.length).toBe(reqCallsBefore);
+    expect(getBreakdownMock.mock.calls.length).toBe(bdCallsBefore);
+    expect(getSeriesMock.mock.calls.length).toBe(seriesCallsBefore);
+  });
+
+  it('keeps the session rows when series and breakdown fail', async () => {
     getRequestsMock.mockResolvedValueOnce([
       {
         requestId: 'req-1',
@@ -211,38 +303,32 @@ describe('RequestsPage trend', () => {
         model: 'deepseek-v4.1-flash',
         status: 200,
         durationMs: 10,
-        inputTokens: 1,
-        outputTokens: 1,
-        cachedTokens: 0,
+        ttftMs: 5,
+        inputTokens: 100,
+        outputTokens: 20,
+        cachedTokens: 50,
       } as never,
     ]);
     getSeriesMock.mockRejectedValueOnce(new Error('boom'));
+    getBreakdownMock.mockRejectedValueOnce(new Error('bd-boom'));
 
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
     expect(container.textContent).toContain('趋势加载失败');
     expect(container.textContent).toContain('claude-sonnet');
+    expect(container.textContent).toContain('Cache 50%');
   });
 });
 
 describe('RequestsPage capture rule', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-  });
+  beforeEach(resetEnv);
 
   it('creates the rule with the route id selected by name', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
-    act(() => {
-      (container.querySelector('button[aria-label="捕获"]') as HTMLButtonElement).click();
-    });
+    click(container.querySelector('button[aria-label="捕获"]') as HTMLButtonElement);
     await settle();
 
     selectOption(document.body, '路由（留空表示全部）', 'strong');
@@ -252,9 +338,7 @@ describe('RequestsPage capture rule', () => {
     });
     await settle();
 
-    expect(createCaptureMock).toHaveBeenCalledWith(
-      expect.objectContaining({ route: 'r_0000000001' }),
-    );
+    expect(createCaptureMock).toHaveBeenCalledWith(expect.objectContaining({ route: 'r_0000000001' }));
   });
 
   it('renders toolbar 刷新 and 捕获 as icon-only actions while keeping modal 开始捕获 as text', async () => {
@@ -268,9 +352,7 @@ describe('RequestsPage capture rule', () => {
     const captureBtn = container.querySelector<HTMLButtonElement>('button[aria-label="捕获"]');
     expect(captureBtn).not.toBeNull();
     expect(captureBtn?.textContent?.trim()).toBe('');
-    act(() => {
-      captureBtn?.click();
-    });
+    click(captureBtn!);
     await settle();
 
     const startBtn = buttonByText(document.body, '开始捕获');

@@ -14,6 +14,7 @@ import {
   getProviderModels,
   getProviderUsage,
   getRequests,
+  getBreakdown,
   getSeries,
   getSubagentHealth,
   getTopologyPositions,
@@ -438,4 +439,53 @@ it('requests the per-client subagent marker health', async () => {
   expect(rows[0]).toEqual({
     source: 'opencode', client: 'opencode', requests: 10, marked: 10, markedPct: 100, status: 'ok',
   });
+});
+
+it('passes metric and quality filters to getSeries and getBreakdown', async () => {
+  vi.stubGlobal('document', { cookie: '' });
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ bucket: '1m', points: [], groupBy: 'node', kpi: {}, items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+
+  const from = new Date('2026-11-19T00:00:00Z');
+  const to = new Date('2026-11-19T01:00:00Z');
+  await getSeries({
+    from,
+    to,
+    bucket: 60_000,
+    metric: 'latency',
+    finish: 'length',
+    truncated: '1',
+    early: true,
+  });
+  await getBreakdown({
+    from,
+    to,
+    groupBy: 'error_class',
+    limit: 6,
+    compare: true,
+    finish: 'stop',
+    early: true,
+  });
+
+  expect(urls[0]).toContain('/api/stats/series?');
+  expect(urls[0]).toContain('metric=latency');
+  expect(urls[0]).toContain('finish=length');
+  expect(urls[0]).toContain('truncated=1');
+  expect(urls[0]).toContain('early=1');
+
+  expect(urls[1]).toContain('/api/stats/breakdown?');
+  expect(urls[1]).toContain('groupBy=error_class');
+  expect(urls[1]).toContain('limit=6');
+  expect(urls[1]).toContain('compare=1');
+  expect(urls[1]).toContain('finish=stop');
+  expect(urls[1]).toContain('early=1');
 });
