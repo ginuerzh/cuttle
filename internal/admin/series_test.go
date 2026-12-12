@@ -183,3 +183,56 @@ func TestSeriesEndpointBucketsAndFilters(t *testing.T) {
 		t.Fatalf("bucket=1000h echo = %q, want the 24h clamp", got.Bucket)
 	}
 }
+
+func TestSeriesMetricParam(t *testing.T) {
+	_, rel, _, ts := newTestAdmin(t)
+	client, _ := login(t, ts.URL)
+
+	base := time.Now().Add(-2 * time.Hour).Truncate(time.Hour)
+	for _, row := range []stats.Request{
+		{ID: "m1", TS: base.Add(time.Minute), Status: 200, Stream: true, TTFTMS: 300, DurationMS: 1300, OutputTokens: 100},
+		{ID: "m2", TS: base.Add(2 * time.Minute), Status: 200, Stream: true, TTFTMS: 900, DurationMS: 1900, OutputTokens: 100},
+	} {
+		if err := rel.store.Insert(context.Background(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	window := func(metric string) (int, []byte) {
+		v := url.Values{
+			"from":   {base.UTC().Format(time.RFC3339)},
+			"to":     {base.Add(time.Hour).UTC().Format(time.RFC3339)},
+			"bucket": {"1h"},
+		}
+		if metric != "" {
+			v.Set("metric", metric)
+		}
+		resp := doJSON(t, client, http.MethodGet, ts.URL+"/api/stats/series?"+v.Encode(), "", "")
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+
+	code, b := window("latency")
+	if code != http.StatusOK {
+		t.Fatalf("metric=latency = %d: %s", code, b)
+	}
+	if !bytes.Contains(b, []byte(`"ttftP50Ms":300`)) || !bytes.Contains(b, []byte(`"ttftP95Ms":900`)) {
+		t.Fatalf("metric=latency body = %s, want ttftP50Ms:300 and ttftP95Ms:900", b)
+	}
+
+	code, b = window("traffic")
+	if code != http.StatusOK {
+		t.Fatalf("metric=traffic = %d: %s", code, b)
+	}
+	if bytes.Contains(b, []byte(`"ttftP50Ms"`)) || bytes.Contains(b, []byte(`"ttftP95Ms"`)) {
+		t.Fatalf("metric=traffic body = %s, should omit ttftP50Ms/ttftP95Ms", b)
+	}
+
+	code, b = window("bogus")
+	if code != http.StatusBadRequest {
+		t.Fatalf("metric=bogus = %d: %s, want 400", code, b)
+	}
+}

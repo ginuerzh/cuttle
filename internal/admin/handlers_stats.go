@@ -210,11 +210,20 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, seriesResponse{Bucket: bucket.String(), Points: []stats.SeriesPoint{}})
 		return
 	}
+	metric := r.URL.Query().Get("metric")
+	switch metric {
+	case "", "traffic", "tokens", "latency", "quality":
+	default:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid metric %q", metric))
+		return
+	}
 	if !f.From.IsZero() && !f.To.IsZero() && f.To.Sub(f.From)/bucket > maxSeriesPoints {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("bucket %s yields more than %d points for this window", bucket, maxSeriesPoints))
 		return
 	}
-	series, err := s.stats.Series(r.Context(), f, bucket)
+	series, err := s.stats.SeriesWithOptions(r.Context(), f, bucket, stats.SeriesOptions{
+		IncludeLatency: metric == "latency",
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

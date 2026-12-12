@@ -76,6 +76,11 @@ type Request struct {
 // observed narration endings run 40-120 tokens; a real final report does not.
 const earlyFinishMaxTokens = 200
 
+// earlyFinishExpr matches subagent turns that ended early on a short text-only
+// stop. Shared by Filter.where(), SeriesWithOptions, and Breakdown so every
+// surface agrees on the exact count.
+var earlyFinishExpr = fmt.Sprintf("subagent = 1 AND status = 200 AND error = '' AND finish_reason = 'stop' AND output_tokens <= %d", earlyFinishMaxTokens)
+
 // Filter selects requests. Provider, Route, Node and GatewayKey are entity ids:
 // a row stores ids, never display names.
 type Filter struct {
@@ -1537,8 +1542,7 @@ func (f Filter) where() (string, []any) {
 		args = append(args, boolInt(*f.Truncated))
 	}
 	if f.EarlyFinish {
-		conds = append(conds, "subagent = 1 AND status = 200 AND error = '' AND finish_reason = 'stop' AND output_tokens <= ?")
-		args = append(args, earlyFinishMaxTokens)
+		conds = append(conds, earlyFinishExpr)
 	}
 	if len(conds) == 0 {
 		return "", nil
