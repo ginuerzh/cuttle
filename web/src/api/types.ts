@@ -522,6 +522,7 @@ export interface RequestRow {
   clientStatus?: number;
   error?: string;
   durationMs: number;
+  ttftMs?: number;
   /** Retry attempts made before the recorded final attempt. */
   retries?: number;
   /** Whether the request carried a subagent marker. Detail-only field. */
