@@ -54,12 +54,24 @@ vi.mock('./api/client', () => ({
   getConfig: vi.fn(async () => null),
   getHealth: vi.fn(async () => null),
   getRouteHealth: vi.fn(async () => []),
+  getEntrypointHealth: vi.fn(async () => []),
+  listCaptureRules: vi.fn(async () => []),
+  createCaptureRule: vi.fn(async () => ({
+    id: 'cap_0000000001',
+    reason: 'panel:quick',
+    limit: 200,
+    ttl: 300,
+    created: '',
+    expires: '',
+    used: 0,
+  })),
+  deleteCaptureRule: vi.fn(async () => undefined),
   clearAuthFailures: vi.fn(async () => undefined),
   logout: vi.fn(async () => undefined),
   UnauthorizedError: class UnauthorizedError extends Error {},
 }));
 
-import { getAttempts, getRequest, getRequests } from './api/client';
+import { createCaptureRule, deleteCaptureRule, getAttempts, getRequest, getRequests, listCaptureRules } from './api/client';
 import { NodePanel } from './App';
 import { setActiveLang } from './i18n';
 
@@ -68,6 +80,9 @@ import { setActiveLang } from './i18n';
 const getRequestsMock = vi.mocked(getRequests);
 const getAttemptsMock = vi.mocked(getAttempts);
 const getRequestMock = vi.mocked(getRequest);
+const listCaptureRulesMock = vi.mocked(listCaptureRules);
+const createCaptureRuleMock = vi.mocked(createCaptureRule);
+const deleteCaptureRuleMock = vi.mocked(deleteCaptureRule);
 
 const config = {
   gateway: { listen: ':8787' },
@@ -157,6 +172,95 @@ describe('NodePanel activity list', () => {
     expect(drawer).toContain('上游尝试');
     expect(drawer).toContain('quota exhausted for this key');
     act(() => root.unmount());
+  });
+
+  it('shows no capture switch for an entrypoint panel', async () => {
+    const { container, root } = render(
+      <NodePanel config={config} id="entrypoint:e_0000000001" metrics={metrics} since="" rangeMs={3_600_000} />,
+    );
+    await settle();
+
+    expect(container.querySelector('[role="switch"]')).toBeNull();
+    act(() => root.unmount());
+  });
+
+  it('starts a node capture from the switch and deletes it on the next click', async () => {
+    const exact = {
+      id: 'cap_0000000001',
+      node: 'n_0000000001',
+      reason: 'panel:quick',
+      limit: 200,
+      ttl: 300,
+      created: '',
+      expires: '',
+      used: 0,
+    };
+    listCaptureRulesMock.mockImplementation(async () => []);
+    createCaptureRuleMock.mockImplementation(async () => exact);
+    const { container, root } = render(
+      <NodePanel config={config} id="node:n_0000000001" metrics={metrics} since="" rangeMs={3_600_000} />,
+    );
+    await settle();
+
+    const sw = container.querySelector('[role="switch"]');
+    if (!sw) throw new Error('capture switch not found');
+    expect(sw.getAttribute('aria-label')).toBe('捕获');
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+
+    listCaptureRulesMock.mockImplementation(async () => [exact]);
+    click(sw);
+    await settle();
+    await settle();
+
+    expect(createCaptureRuleMock).toHaveBeenCalledWith({
+      node: 'n_0000000001',
+      reason: 'panel:quick',
+      limit: 200,
+      ttlSeconds: 300,
+    });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+
+    listCaptureRulesMock.mockImplementation(async () => []);
+    click(sw);
+    await settle();
+    await settle();
+
+    expect(deleteCaptureRuleMock).toHaveBeenCalledWith('cap_0000000001');
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    act(() => root.unmount());
+  });
+
+  it('reads an existing exact rule as on and ignores a wide rule for the same node', async () => {
+    const exact = {
+      id: 'cap_0000000001',
+      node: 'n_0000000001',
+      reason: 'panel:quick',
+      limit: 200,
+      ttl: 300,
+      created: '',
+      expires: '',
+      used: 0,
+    };
+    listCaptureRulesMock.mockImplementation(async () => [exact]);
+    const on = render(
+      <NodePanel config={config} id="node:n_0000000001" metrics={metrics} since="" rangeMs={3_600_000} />,
+    );
+    await settle();
+    const onSwitch = on.container.querySelector('[role="switch"]');
+    if (!onSwitch) throw new Error('capture switch not found');
+    expect(onSwitch.getAttribute('aria-checked')).toBe('true');
+    act(() => on.root.unmount());
+
+    const wide = { ...exact, id: 'cap_wide', provider: 'p_0000000001' };
+    listCaptureRulesMock.mockImplementation(async () => [wide]);
+    const off = render(
+      <NodePanel config={config} id="node:n_0000000001" metrics={metrics} since="" rangeMs={3_600_000} />,
+    );
+    await settle();
+    const offSwitch = off.container.querySelector('[role="switch"]');
+    if (!offSwitch) throw new Error('capture switch not found');
+    expect(offSwitch.getAttribute('aria-checked')).toBe('false');
+    act(() => off.root.unmount());
   });
 
   it('fetches no attempts for an entrypoint panel, which has no attempt filter', async () => {

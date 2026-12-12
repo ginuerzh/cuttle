@@ -104,6 +104,9 @@ it('creates a capture rule', async () => {
     '/api/captures',
     expect.objectContaining({ method: 'POST' }),
   );
+  await createCaptureRule({ node: 'n1', provider: 'p1', reason: 'panel:quick', limit: 200, ttlSeconds: 300 });
+  const body = JSON.parse(String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body));
+  expect(body).toMatchObject({ node: 'n1', provider: 'p1', reason: 'panel:quick', limit: 200, ttlSeconds: 300 });
 });
 
 it('filters captured requests', async () => {

@@ -290,6 +290,7 @@ export const enUS: Record<string, string> = {
   '活动规则': 'Active rules',
   '没有活动规则': 'No active rules',
   '捕获已开启': 'Capture started',
+  '捕获中（剩余 {remaining}/{limit}）': 'Capturing (remaining {remaining}/{limit})',
   '无法读取服务端拓扑布局，已使用本地备份': 'Could not load the server topology layout; using the local backup',
   '拓扑布局已保存到本地，但同步服务端失败': 'Topology layout saved locally but could not sync to the server',
   'backup：主节点失败时作为备用；weight：轮询权重。': 'backup: use as a fallback when the primary fails; weight: round-robin weight.',

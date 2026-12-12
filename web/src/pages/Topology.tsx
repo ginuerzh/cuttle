@@ -65,6 +65,8 @@ interface Props {
   nodeHealth?: NodeRouteHealth;
   /** Binding eligibility of the current build; omitted leaves every edge plain. */
   entrypointHealth?: readonly EntrypointHealth[];
+  /** Exact-scope capture budgets keyed by graph id; omitted shows no badges. */
+  capturedEntities?: Map<string, { remaining: number; limit: number }>;
   since?: string;
   animate?: boolean;
 }
@@ -268,7 +270,7 @@ function saveLocalPositions(p: PositionMap, pending: boolean) {
   }
 }
 
-export function Topology({ config, metrics, onSelect, editable, onConnect, nodeHealth, entrypointHealth, since, animate = true }: Props) {
+export function Topology({ config, metrics, onSelect, editable, onConnect, nodeHealth, entrypointHealth, capturedEntities, since, animate = true }: Props) {
   const canEdit = canEditTopology(editable);
   const [initialViewport] = useState(() => viewportInit(lastViewport));
   const [positions, setPositions] = useState<PositionMap>(loadLocalPositions);
@@ -445,7 +447,7 @@ export function Topology({ config, metrics, onSelect, editable, onConnect, nodeH
   // config; metrics must not rebuild it, otherwise a poll resets the node
   // React Flow is currently dragging.
   const structure = useMemo(() => {
-    const raw = buildGraph(config);
+    const raw = buildGraph(config, capturedEntities);
     const laid = layoutGraph(raw.nodes, raw.edges);
     // Nodes added since the saved layout keep the dagre slot only when it is
     // clear; otherwise they are moved out from under the existing cards.
@@ -506,6 +508,21 @@ export function Topology({ config, metrics, onSelect, editable, onConnect, nodeH
   useEffect(() => {
     setNodes((prev) => mergeNodeHealth(prev, nodeHealth, labelRoute));
   }, [nodeHealth, labelRoute, setNodes]);
+
+  // Capture badges ride on node data, so a change re-decorates the live nodes
+  // rather than rebuilding the structure, which owns positions.
+  useEffect(() => {
+    setNodes((prev) =>
+      prev.map((n) => {
+        const captured = capturedEntities?.get(n.id);
+        const current = n.data.captured;
+        const same =
+          (current?.remaining === captured?.remaining && current?.limit === captured?.limit) ||
+          (current === undefined && captured === undefined);
+        return same ? n : { ...n, data: { ...n.data, captured } };
+      }),
+    );
+  }, [capturedEntities, setNodes]);
 
   const onNodeClick: NodeMouseHandler = (_event, node) => {
     onSelect({ kind: 'node', id: node.id });

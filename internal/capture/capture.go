@@ -253,10 +253,14 @@ func (m *Manager) Rules() []Rule {
 	return append([]Rule(nil), m.rules...)
 }
 
-// Scopes returns the active rules scoped to exactly one entity dimension.
+// Scopes returns the active rules scoped to exactly one entity dimension. A
+// rule carrying a client-model glob is never an exact entity scope.
 func (m *Manager) Scopes() []CaptureScope {
 	var out []CaptureScope
 	for _, r := range m.Rules() {
+		if r.ClientModel != "" {
+			continue
+		}
 		n := 0
 		for _, set := range []bool{r.Route != "", r.Node != "", r.Provider != ""} {
 			if set {

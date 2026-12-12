@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import {
   ApiOutlined,
   BranchesOutlined,
+  CameraOutlined,
   CloudServerOutlined,
   DisconnectOutlined,
   FrownOutlined,
@@ -221,6 +222,41 @@ export function DraftBadge({ show }: { show?: boolean }) {
   );
 }
 
+/**
+ * Marks an entity with an active exact-scope capture rule. It sits in the
+ * bottom-right corner, opposite the health badge, and is pointer-transparent
+ * so it never blocks selection or changes the node size.
+ */
+export function CaptureBadge({ captured }: { captured?: { remaining: number; limit: number } }) {
+  if (!captured) return null;
+  const title = t('捕获中（剩余 {remaining}/{limit}）', { remaining: captured.remaining, limit: captured.limit });
+  return (
+    <span
+      data-status="captured"
+      role="img"
+      aria-label={title}
+      title={title}
+      style={{
+        position: 'absolute',
+        bottom: 5,
+        right: 6,
+        width: 14,
+        height: 14,
+        color: '#0891b2',
+        fontSize: 13,
+        lineHeight: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'none',
+        zIndex: 1,
+      }}
+    >
+      <CameraOutlined />
+    </span>
+  );
+}
+
 const HANDLE_SIZE = 14;
 
 /**
@@ -335,6 +371,7 @@ export function RouteNode({ data, selected, isConnectable }: NodeProps<GraphNode
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
       <NodeStats metrics={data.metrics} />
+      <CaptureBadge captured={data.captured} />
       <Handle type="source" position={Position.Right} isConnectable={isConnectable} style={handleStyle('#0ea5e9', isConnectable)} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#0ea5e9', isConnectable)} />
     </div>
@@ -379,6 +416,7 @@ export function BindingNode({ data, selected, isConnectable }: NodeProps<GraphNo
       <NodeStats metrics={data.metrics} showRate />
       <NodeMoodBadge mood={nodeMood(data.metrics, data.dead, partial)} title={title} />
       <DraftBadge show={data.unconnected} />
+      <CaptureBadge captured={data.captured} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#0891b2', isConnectable)} />
       <Handle type="source" position={Position.Right} isConnectable={isConnectable} style={handleStyle('#0891b2', isConnectable)} />
     </div>
@@ -402,6 +440,7 @@ export function ProviderNode({ data, selected, isConnectable }: NodeProps<GraphN
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
       <NodeStats metrics={data.metrics} />
+      <CaptureBadge captured={data.captured} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#10b981', isConnectable)} />
     </div>
   );

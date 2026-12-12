@@ -1,4 +1,4 @@
-import type { AuthFailureSnapshot, EntrypointHealth, GraphMetrics, RouteHealth } from './types';
+import type { AuthFailureSnapshot, CaptureScope, EntrypointHealth, GraphMetrics, RouteHealth } from './types';
 
 export type SnapshotMessage = {
   type: 'snapshot';
@@ -9,6 +9,8 @@ export type SnapshotMessage = {
   /** Binding health of the current build; the server omits it when empty. */
   entrypointHealth?: EntrypointHealth[];
   authFailures?: AuthFailureSnapshot;
+  /** Exact-scope capture budgets; omitted by the server when none are active. */
+  captures?: CaptureScope[];
 };
 
 export type LiveMessage = SnapshotMessage | { type: 'error'; error: string };
@@ -56,6 +58,9 @@ export function parseLiveMessage(data: string): LiveMessage | null {
     if (msg.entrypointHealth !== undefined && !Array.isArray(msg.entrypointHealth)) {
       return null;
     }
+    if (msg.captures !== undefined && !Array.isArray(msg.captures)) {
+      return null;
+    }
     let authFailures: AuthFailureSnapshot | undefined;
     if (msg.authFailures !== undefined) {
       if (
@@ -78,6 +83,7 @@ export function parseLiveMessage(data: string): LiveMessage | null {
         ? { entrypointHealth: msg.entrypointHealth as EntrypointHealth[] }
         : {}),
       ...(authFailures ? { authFailures } : {}),
+      ...(Array.isArray(msg.captures) ? { captures: msg.captures as CaptureScope[] } : {}),
     };
   }
   if (msg.type === 'error') {

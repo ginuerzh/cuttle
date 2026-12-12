@@ -25,6 +25,8 @@ export interface GraphNodeData extends Record<string, unknown> {
   error?: boolean;
   /** The entity has no reference yet (draft): it serves no traffic. */
   unconnected?: boolean;
+  /** An exact-scope capture rule covers this entity; remaining budget for the badge. */
+  captured?: { remaining: number; limit: number };
 }
 
 export type GraphNode = Node<GraphNodeData>;
@@ -101,6 +103,7 @@ function edge(
  */
 export function buildGraph(
   cfg: Pick<ConfigResponse, 'entrypoints' | 'routes' | 'providers' | 'nodes'>,
+  capturedEntities?: Map<string, { remaining: number; limit: number }>,
 ): {
   nodes: GraphNode[];
   edges: Edge[];
@@ -127,6 +130,7 @@ export function buildGraph(
         sub: [p.type, `keys×${p.keys?.length ?? 0}`].filter(Boolean).join(' · '),
         provider: p,
         disabled: p.enabled === false,
+        captured: capturedEntities?.get(`provider:${p.id}`),
       },
     });
   }
@@ -144,6 +148,7 @@ export function buildGraph(
         node: n,
         disabled: n.enabled === false || (p ? p.enabled === false : false),
         unconnected: !n.provider,
+        captured: capturedEntities?.get(`node:${n.id}`),
       },
     });
     if (p) {
@@ -165,6 +170,7 @@ export function buildGraph(
         label: r.name,
         sub: [`${(r.nodes ?? []).length} nodes`, r.strategy || 'round'].join(' · '),
         route: r,
+        captured: capturedEntities?.get(`route:${r.id}`),
       },
     });
 

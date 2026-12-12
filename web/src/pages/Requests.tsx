@@ -453,7 +453,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           ) : (
             rules.map((r) => (
               <Space key={r.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>{`${entityLabel(r.route, labels.routes) || '*'} · ${r.clientModel || '*'} · ${r.reason} · ${r.used}/${r.limit}`}</span>
+                <span>{`${entityLabel(r.route, labels.routes) || '*'} · ${entityLabel(r.node, labels.nodes) || '*'} · ${entityLabel(r.provider, labels.providers) || '*'} · ${r.clientModel || '*'} · ${r.reason} · ${r.used}/${r.limit}`}</span>
                 <IconAction size="small" danger label={t('删除')} icon={<DeleteOutlined />} onClick={() => void removeRule(r.id)} />
               </Space>
             ))

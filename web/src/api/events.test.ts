@@ -127,6 +127,38 @@ describe('parseLiveMessage', () => {
     expect(absent?.type === 'snapshot' && absent.entrypointHealth).toBeUndefined();
   });
 
+  it('passes capture scopes through', () => {
+    const snapshot = parseLiveMessage(
+      JSON.stringify({
+        type: 'snapshot',
+        since: '2026-12-12T11:00:00Z',
+        to: '2026-12-12T12:00:00Z',
+        metrics: { nodes: {}, edges: {}, errors: [] },
+        captures: [
+          { node: 'n_0000000001', used: 10, limit: 200 },
+          { provider: 'p_0000000001', used: 0, limit: 200 },
+        ],
+      }),
+    );
+    expect(snapshot?.type).toBe('snapshot');
+    if (snapshot?.type === 'snapshot') {
+      expect(snapshot.captures).toEqual([
+        { node: 'n_0000000001', used: 10, limit: 200 },
+        { provider: 'p_0000000001', used: 0, limit: 200 },
+      ]);
+    }
+
+    const absent = parseLiveMessage(
+      JSON.stringify({
+        type: 'snapshot',
+        since: 'x',
+        to: 'y',
+        metrics: { nodes: {}, edges: {}, errors: [] },
+      }),
+    );
+    expect(absent?.type === 'snapshot' && absent.captures).toBeUndefined();
+  });
+
   it('rejects malformed messages', () => {
     expect(parseLiveMessage('not json')).toBeNull();
     expect(parseLiveMessage(JSON.stringify({ type: 'other' }))).toBeNull();
@@ -162,6 +194,11 @@ describe('parseLiveMessage', () => {
           metrics: {},
           authFailures: { recent: 'nope' },
         }),
+      ),
+    ).toBeNull();
+    expect(
+      parseLiveMessage(
+        JSON.stringify({ type: 'snapshot', since: 'x', to: 'y', metrics: {}, captures: {} }),
       ),
     ).toBeNull();
     expect(parseLiveMessage(JSON.stringify({ type: 'error' }))).toBeNull();

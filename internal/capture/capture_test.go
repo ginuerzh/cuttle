@@ -369,6 +369,23 @@ func TestRuleDimensionsAreAND(t *testing.T) {
 	}
 }
 
+func TestScopesSkipClientModelRules(t *testing.T) {
+	m := testManager(Policy{Mode: "off", MaxBytes: 64})
+	if _, err := m.AddRule("r1", "", "", "claude-*", "modal", 200, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Scopes(); len(got) != 0 {
+		t.Fatalf("route+model rule scopes = %+v, want none", got)
+	}
+	if _, err := m.AddRule("r1", "", "", "", "panel:quick", 200, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	got := m.Scopes()
+	if len(got) != 1 || got[0].Route != "r1" || got[0].Node != "" || got[0].Provider != "" || got[0].Used != 0 || got[0].Limit != 200 {
+		t.Fatalf("route-only rule scopes = %+v, want one route row", got)
+	}
+}
+
 func TestRuleNodeProviderJSON(t *testing.T) {
 	m := NewManager(Policy{})
 	rule, err := m.AddRule("", "n1", "p1", "", "both", 5, time.Minute)

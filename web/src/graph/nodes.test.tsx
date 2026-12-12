@@ -264,6 +264,18 @@ describe('BindingNode', () => {
     expect(render({ dead: true, metrics: stats(10, 0) })).toContain('title="dead"');
   });
 
+  it('shows the capture badge only when the node is captured', () => {
+    setActiveLang('en-US');
+    const captured = render({ captured: { remaining: 190, limit: 200 } });
+    expect(captured).toContain('data-status="captured"');
+    expect(captured).toContain('title="Capturing (remaining 190/200)"');
+    expect(captured).toContain('anticon-camera');
+    expect(captured).toContain('bottom:5px');
+    expect(captured).toContain('right:6px');
+    expect(render({})).not.toContain('data-status="captured"');
+    expect(render({})).not.toContain('anticon-camera');
+  });
+
   it('shows a smile for healthy traffic and a meh for elevated errors', () => {
     expect(render({ metrics: stats(10, 0) })).toContain('anticon-smile');
     expect(render({ metrics: stats(10, 0) })).toContain('data-status="healthy"');

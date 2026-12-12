@@ -128,6 +128,21 @@ describe('buildGraph', () => {
     expect(edges.some((e) => e.id.startsWith('entrypoint:e_0000000003->route:'))).toBe(false);
   });
 
+  it('stamps captured budget onto route, node and provider nodes only', () => {
+    const captured = new Map([
+      ['node:n_0000000001', { remaining: 190, limit: 200 }],
+      ['route:r_0000000001', { remaining: 200, limit: 200 }],
+      ['provider:p_0000000001', { remaining: 5, limit: 100 }],
+      ['entrypoint:e_0000000001', { remaining: 1, limit: 1 }],
+    ]);
+    const { nodes } = buildGraph(cfg, captured);
+    expect(nodes.find((n) => n.id === 'node:n_0000000001')?.data.captured).toEqual({ remaining: 190, limit: 200 });
+    expect(nodes.find((n) => n.id === 'route:r_0000000001')?.data.captured).toEqual({ remaining: 200, limit: 200 });
+    expect(nodes.find((n) => n.id === 'provider:p_0000000001')?.data.captured).toEqual({ remaining: 5, limit: 100 });
+    expect(nodes.find((n) => n.id === 'entrypoint:e_0000000001')?.data.captured).toBeUndefined();
+    expect(nodes.find((n) => n.id === 'provider:p_0000000002')?.data.captured).toBeUndefined();
+  });
+
   it('marks a disabled entrypoint node as disabled', () => {
     const { nodes } = buildGraph({
       ...cfg,

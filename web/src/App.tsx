@@ -8,6 +8,7 @@ import {
   Layout,
   Menu,
   Space,
+  Switch,
   Tag,
   Typography,
   message,
@@ -29,8 +30,8 @@ import {
   SettingOutlined,
   SunOutlined,
 } from '@ant-design/icons';
-import { clearAuthFailures, getAttempts, getConfig, getEntrypointHealth, getHealth, getRequest, getRequests, getRouteHealth, logout, UnauthorizedError, type AttemptQuery, type RequestQuery } from './api/client';
-import type { AttemptRow, AuthFailureSnapshot, ConfigResponse, EdgeMetrics, EntrypointHealth, GraphMetrics, Health, NodeMetrics, RequestRow, RouteHealth } from './api/types';
+import { clearAuthFailures, createCaptureRule, deleteCaptureRule, getAttempts, getConfig, getEntrypointHealth, getHealth, getRequest, getRequests, getRouteHealth, listCaptureRules, logout, UnauthorizedError, type AttemptQuery, type RequestQuery } from './api/client';
+import type { AttemptRow, AuthFailureSnapshot, CaptureRule, CaptureScope, ConfigResponse, EdgeMetrics, EntrypointHealth, GraphMetrics, Health, NodeMetrics, RequestRow, RouteHealth } from './api/types';
 import type { SnapshotMessage } from './api/events';
 import { authFailureNotifications, sameAuthFailures } from './notifications';
 import { Login } from './pages/Login';
@@ -58,6 +59,7 @@ import { LANGUAGES, translate, useI18n, type Lang } from './i18n';
 import { NAV_LABELS, NAV_ORDER, type Page } from './nav';
 import { loadAnimationEnabled, saveAnimationEnabled } from './animation';
 import { formatCount } from './format';
+import { captureScopeOf, capturingEntities, exactScopeRules } from './captureScope';
 import { formatDateTime, formatDurationMs, formatTokenRate } from './time';
 import { deadTitle, formatStatusCounts } from './graph/deadTitle';
 
@@ -346,6 +348,8 @@ export function NodePanel({
   rangeMs,
   dead = false,
   deadRoutes = [],
+  captureRules,
+  onCaptureRulesChange,
 }: {
   config: ConfigResponse;
   id: string;
@@ -356,9 +360,32 @@ export function NodePanel({
   rangeMs: number;
   dead?: boolean;
   deadRoutes?: readonly string[];
+  /** Active capture rules from the overview; the panel loads its own when absent. */
+  captureRules?: CaptureRule[];
+  onCaptureRulesChange?: (rules: CaptureRule[]) => void;
 }) {
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [detail, setDetail] = useState<RequestRow | null>(null);
+  const [localRules, setLocalRules] = useState<CaptureRule[]>([]);
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const scope = captureScopeOf(id);
+  const rules = captureRules ?? localRules;
+
+  // The toggle reads the server's rule list for the selected entity; a rule
+  // that expired on its own flips back off the next time the panel loads.
+  useEffect(() => {
+    if (!scope) return;
+    let active = true;
+    void listCaptureRules()
+      .then((next) => {
+        if (active) setLocalRules(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
   const params = entityParams(config, id);
   const { rows, loading, failed } = useNodeSessions(
     id,
@@ -379,6 +406,28 @@ export function NodePanel({
   useEffect(() => {
     setDetail(null);
   }, [id]);
+
+  const toggleCapture = async (on: boolean) => {
+    if (!scope) return;
+    setCaptureBusy(true);
+    try {
+      if (on) {
+        await createCaptureRule({ [scope.kind]: scope.id, reason: 'panel:quick', limit: 200, ttlSeconds: 300 });
+        message.success(translate('捕获已开启'));
+      } else {
+        for (const rule of exactScopeRules(rules, scope.kind, scope.id)) {
+          await deleteCaptureRule(rule.id);
+        }
+      }
+      const next = await listCaptureRules();
+      setLocalRules(next);
+      onCaptureRulesChange?.(next);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCaptureBusy(false);
+    }
+  };
 
   // A discarded attempt has no row of its own: its detail is the parent request.
   const openAttempt = (row: AttemptRow) => {
@@ -466,14 +515,26 @@ export function NodePanel({
         }}
       >
         <Typography.Text strong>{translate('最近会话')}</Typography.Text>
-        <Button
-          size="small"
-          type={errorsOnly ? 'primary' : 'default'}
-          aria-pressed={errorsOnly}
-          onClick={() => setErrorsOnly((value) => !value)}
-        >
-          {translate('仅错误')}
-        </Button>
+        <Space size={8}>
+          {scope ? (
+            <Switch
+              size="small"
+              checked={exactScopeRules(rules, scope.kind, scope.id).length > 0}
+              loading={captureBusy}
+              aria-label={translate('捕获')}
+              title={translate('捕获')}
+              onChange={(on) => void toggleCapture(on)}
+            />
+          ) : null}
+          <Button
+            size="small"
+            type={errorsOnly ? 'primary' : 'default'}
+            aria-pressed={errorsOnly}
+            onClick={() => setErrorsOnly((value) => !value)}
+          >
+            {translate('仅错误')}
+          </Button>
+        </Space>
       </div>
       {activity.length === 0 ? (
         failed || attemptsFailed ? (
@@ -655,6 +716,9 @@ export default function App() {
   const [sessionKey, setSessionKey] = useState(0);
   const [routeHealth, setRouteHealth] = useState<RouteHealth[]>([]);
   const [entrypointHealth, setEntrypointHealth] = useState<EntrypointHealth[]>([]);
+  const [captureRules, setCaptureRules] = useState<CaptureRule[]>([]);
+  const [captureScopes, setCaptureScopes] = useState<CaptureScope[]>([]);
+  const capturedEntities = useMemo(() => capturingEntities(captureScopes), [captureScopes]);
   const rangeMs = RANGES.find((item) => item.value === range)?.ms ?? 60 * 60_000;
   const nodeHealth = useMemo(() => nodeRouteHealth(routeHealth), [routeHealth]);
   const labels = useMemo(() => (config ? configLabels(config) : null), [config]);
@@ -680,6 +744,16 @@ export default function App() {
         rangeMs={rangeMs}
         dead={id.startsWith('node:') && nodeHealth.dead.has(id.slice('node:'.length))}
         deadRoutes={deadRouteLabels(id)}
+        captureRules={captureRules}
+        onCaptureRulesChange={(next) => {
+          setCaptureRules(next);
+          setCaptureScopes(
+            next
+              .filter((r) => !r.clientModel)
+              .filter((r) => [r.route, r.node, r.provider].filter(Boolean).length === 1)
+              .map((r) => ({ route: r.route, node: r.node, provider: r.provider, used: r.used, limit: r.limit })),
+          );
+        }}
       />
     ) : null;
 
@@ -718,6 +792,8 @@ export default function App() {
     setSession('no');
     setConfig(null);
     setMetrics(null);
+    setCaptureScopes([]);
+    setCaptureRules([]);
     setAuthFailures(null);
     setSince('');
     setUpdatedAt('');
@@ -752,6 +828,9 @@ export default function App() {
     // The server omits entrypointHealth when the build has none, so an absent
     // field keeps the previous rows instead of clearing them.
     if (msg.entrypointHealth) setEntrypointHealth(msg.entrypointHealth);
+    // The server omits captures when no exact-scope rule is active, so an
+    // absent field clears the badges instead of keeping stale ones.
+    setCaptureScopes(msg.captures ?? []);
   }, [mode]);
 
   const handleStatus = useCallback((connected: boolean) => {
@@ -761,6 +840,8 @@ export default function App() {
   const handleAuthError = useCallback(() => {
     setSession('no');
     setMetrics(null);
+    setCaptureScopes([]);
+    setCaptureRules([]);
     setAuthFailures(null);
     setSince('');
     setUpdatedAt('');
@@ -770,6 +851,7 @@ export default function App() {
 
   const handleReset = useCallback(() => {
     setMetrics({ nodes: {}, edges: {}, errors: [] });
+    setCaptureScopes([]);
     setAuthFailures(null);
     setSince('');
     setUpdatedAt('');
@@ -939,6 +1021,7 @@ export default function App() {
                       onSelect={setSelection}
                       nodeHealth={nodeHealth}
                       entrypointHealth={entrypointHealth}
+                      capturedEntities={capturedEntities}
                       since={since}
                       animate={animate}
                     />

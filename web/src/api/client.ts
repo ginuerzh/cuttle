@@ -367,6 +367,8 @@ export function listCaptureRules(): Promise<CaptureRule[]> {
 
 export function createCaptureRule(input: {
   route?: string;
+  node?: string;
+  provider?: string;
   clientModel?: string;
   reason: string;
   limit: number;

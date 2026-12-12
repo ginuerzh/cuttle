@@ -400,6 +400,8 @@ export interface Alert {
 export interface CaptureRule {
   id: string;
   route?: string;
+  node?: string;
+  provider?: string;
   clientModel?: string;
   reason: string;
   limit: number;
@@ -407,6 +409,15 @@ export interface CaptureRule {
   created: string;
   expires: string;
   used: number;
+}
+
+/** One exact-scope rule's budget state, pushed with every events snapshot. */
+export interface CaptureScope {
+  route?: string;
+  node?: string;
+  provider?: string;
+  used: number;
+  limit: number;
 }
 
 export interface RequestRow {
