@@ -440,4 +440,11 @@ Open the Sessions page, open a request with a capture, and confirm: each parseab
   - Flipping `结构 → 原文 → 结构` remounts the `Tree` and loses manual expansions (accepted by spec).
 
 ### Task 3 record
-- (pending)
+- Date/status: 2026-12-12; complete.
+- Repository + commit SHAs: cuttle feature `9663a217` (Task 1, `feat(web): add pure JSON tree data for captured bodies`) and `c2fc3998` (Task 2, `feat(web): add raw/structured toggle with JSON tree for captured bodies`); final-review fix wave `28ef595c` (`fix(web): stabilize preview keys and dedup preview length`). This record follows in a docs commit (see that commit's parent).
+- Files changed: fix wave — `web/src/jsonTree.ts` (`STRING_PREVIEW_LENGTH` now exported as the single source), `web/src/components/RequestDetail.tsx` (imports the shared constant, local copy deleted; the eight `Preview` keys now use language-independent capture field names — `requestOriginal`, `requestRewritten`, `responseOriginal`, `responseRewritten`, `sseFirstOriginal`, `sseFirstRewritten`, `sseLastOriginal`, `sseLastRewritten` — instead of the translated labels, with `label={t(...)}` unchanged), `web/src/components/RequestDetail.dom.test.tsx` (switch-back now asserts the raw JSON is gone after clicking `结构`). Feature files are listed in the Task 1 and Task 2 records above.
+- Tests/commands: controller-verified pre-fix gate — web 598/598 tests, `tsc` clean, build OK; Go build/vet/`test ./... -count=1` all pass. Re-run after the fix wave: focused `npx vitest run src/components/RequestDetail.test.tsx src/components/RequestDetail.dom.test.tsx src/jsonTree.test.ts` → 55/55; full web gate `npm test` → 598/598 (59 files), `npx tsc --noEmit` clean, `npm run build` OK.
+- Review findings and fixes: Task 1 Approved; Task 2 Approved; final whole-branch review SHIP-WITH-FIXES with 3 minors, all fixed in `28ef595c` (dedup `STRING_PREVIEW_LENGTH`, language-independent Preview keys, strengthened DOM switch-back assertion). Review item (c) verified closed; items (a) and (b) also deferred (see below).
+- Deferred items/limitations:
+  - Task 3 Step 2 eye-check NOT done — no browser run was made, so the drawer behaviour is verified only by TypeScript, Vitest (SSR + jsdom DOM) and the production build, not by visual inspection. The checklist (default `结构` with two layers expanded, `原文` swap, clipped-preview raw-only, SSE framing-free tree, per-request reset) remains to be confirmed by eye.
+  - Review items (a) and (b) deferred by the final review; item (c) verified closed.
