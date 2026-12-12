@@ -1,4 +1,4 @@
-import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, SeriesResponse, SessionChartMetric, SubagentHealthRow, TopologyPosition } from './types';
+import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, ConversationDetail, ConversationListResult, ConversationSort, SeriesResponse, SessionChartMetric, SubagentHealthRow, TopologyPosition } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -213,6 +213,7 @@ export interface RequestQuery {
   /** '' means either; '1' and '0' select one. */
   truncated?: string;
   early?: boolean;
+  conversation?: string;
   limit?: number;
 }
 
@@ -230,6 +231,7 @@ function appendRequestFilters(params: URLSearchParams, q: Omit<RequestQuery, 'li
   if (q.finish) params.set('finish', q.finish);
   if (q.truncated) params.set('truncated', q.truncated);
   if (q.early) params.set('early', '1');
+  if (q.conversation) params.set('conversation', q.conversation);
 }
 
 export function getRequests(q: RequestQuery): Promise<RequestRow[]> {
@@ -421,4 +423,40 @@ export function getSubagentHealth(q: { from: Date; to: Date }): Promise<Subagent
   return request<SubagentHealthRow[] | null>('GET', `/api/subagent/health?${params.toString()}`).then(
     (rows) => rows ?? [],
   );
+}
+
+export interface ConversationsQuery extends Omit<RequestQuery, 'limit'> {
+  sort?: ConversationSort;
+  limit?: number;
+  offset?: number;
+}
+
+export function getConversations(q: ConversationsQuery): Promise<ConversationListResult> {
+  const params = new URLSearchParams({
+    from: q.from.toISOString(),
+    to: q.to.toISOString(),
+  });
+  if (q.sort) params.set('sort', q.sort);
+  if (q.limit != null) params.set('limit', String(q.limit));
+  if (q.offset != null && q.offset > 0) params.set('offset', String(q.offset));
+  appendRequestFilters(params, q);
+  return request<ConversationListResult>('GET', `/api/stats/conversations?${params.toString()}`).then((res) => ({
+    conversations: res?.conversations ?? [],
+    ungroupedCount: res?.ungroupedCount ?? 0,
+  }));
+}
+
+export function getConversationDetail(
+  id: string,
+  window?: { from?: Date; to?: Date },
+): Promise<ConversationDetail> {
+  const params = new URLSearchParams();
+  if (window?.from) params.set('from', window.from.toISOString());
+  if (window?.to) params.set('to', window.to.toISOString());
+  const qs = params.toString();
+  const path = `/api/stats/conversations/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`;
+  return request<ConversationDetail>('GET', path).then((detail) => ({
+    ...detail,
+    turnsList: detail?.turnsList ?? [],
+  }));
 }
