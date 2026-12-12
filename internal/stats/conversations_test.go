@@ -175,4 +175,7 @@ func TestConversationDetailTruncatesAt1000Turns(t *testing.T) {
 	if len(detail.TurnsList) != 1000 || !detail.TruncatedTurns {
 		t.Fatalf("got len=%d truncated=%v, want 1000/true", len(detail.TurnsList), detail.TruncatedTurns)
 	}
+	if detail.Turns != 1005 || detail.MainTurns != 1005 {
+		t.Fatalf("got summary turns=%d main=%d, want 1005/1005", detail.Turns, detail.MainTurns)
+	}
 }

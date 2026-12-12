@@ -66,12 +66,11 @@ export function ConversationCurve({
       <div style={{ position: 'relative', overflowX: 'auto' }}>
         <svg
           viewBox={`0 0 ${svgWidth} ${CHART_HEIGHT + AXIS_HEIGHT}`}
-          width="100%"
+          width={svgWidth}
           height={CHART_HEIGHT + AXIS_HEIGHT}
-          preserveAspectRatio="none"
           role="img"
           aria-label={t('上下文增长曲线')}
-          style={{ display: 'block', minWidth: Math.min(svgWidth, 640), cursor: 'pointer' }}
+          style={{ display: 'block', cursor: 'pointer' }}
           onMouseLeave={() => setHoverIdx(null)}
         >
           <line
@@ -159,8 +158,9 @@ export function ConversationCurve({
             );
           })}
         </svg>
+      </div>
 
-        {hovered ? (
+      {hovered ? (
           <div
             role="tooltip"
             style={{
@@ -190,7 +190,6 @@ export function ConversationCurve({
             ) : null}
           </div>
         ) : null}
-      </div>
     </div>
   );
 }

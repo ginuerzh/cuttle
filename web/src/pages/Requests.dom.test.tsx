@@ -498,6 +498,10 @@ describe('RequestsPage conversations view and focus mode', () => {
     expect(getConversationsMock).toHaveBeenCalled();
     expect(container.textContent).toContain('Debug context growth curve');
 
+    const reqCallsBeforeFocus = getRequestsMock.mock.calls.length;
+    const bdCallsBeforeFocus = getBreakdownMock.mock.calls.length;
+    const seriesCallsBeforeFocus = getSeriesMock.mock.calls.length;
+
     // Click conversation card -> focus mode
     const card = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find((el) =>
       el.textContent?.includes('Debug context growth curve'),
@@ -507,7 +511,11 @@ describe('RequestsPage conversations view and focus mode', () => {
     await settle();
 
     expect(window.location.search).toContain(`conversation=${convId}`);
+    expect(getConversationDetailMock).toHaveBeenCalledTimes(1);
     expect(getConversationDetailMock).toHaveBeenCalledWith(convId, expect.anything());
+    expect(getRequestsMock.mock.calls.length).toBe(reqCallsBeforeFocus);
+    expect(getBreakdownMock.mock.calls.length).toBe(bdCallsBeforeFocus);
+    expect(getSeriesMock.mock.calls.length).toBe(seriesCallsBeforeFocus);
     expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeTruthy();
 
     // Active chip displays conversation title

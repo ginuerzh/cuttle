@@ -49,3 +49,16 @@ func hashSessionValue(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+// ConversationIDFromClientID extracts the hashed conversation ID from a sticky
+// routing client ID ("cuttle:<conv>" or "cuttle:<conv>|agent:<ag>").
+func ConversationIDFromClientID(clientID string) string {
+	rest, ok := strings.CutPrefix(clientID, "cuttle:")
+	if !ok || rest == "" {
+		return ""
+	}
+	if conv, _, hasAgent := strings.Cut(rest, "|agent:"); hasAgent {
+		return conv
+	}
+	return rest
+}

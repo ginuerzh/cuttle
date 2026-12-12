@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	corerewriter "github.com/go-gost/core/rewriter"
+	xctx "github.com/go-gost/x/ctx"
 
 	"github.com/ginuerzh/llm-api-converter/engine"
 )
@@ -128,5 +129,20 @@ func TestRewriter_ConversationTitleOptionAndIdempotency(t *testing.T) {
 	}
 	if sinkOff.title != "" {
 		t.Fatalf("disabled option recorded %q, want empty", sinkOff.title)
+	}
+
+	// Already-titled conversation in context skips body extraction on subsequent turns.
+	sinkTitled := &sinkStub{titled: map[string]struct{}{"conv-hash-1": {}}}
+	rwTitled := New(engine.New(engine.Options{}), Options{
+		Protocol:          "chat",
+		ConversationTitle: true,
+		Sink:              sinkTitled,
+	})
+	ctxTitled := xctx.ContextWithClientID(context.Background(), xctx.ClientID("cuttle:conv-hash-1|agent:ag-1"))
+	if _, err := rwTitled.Rewrite(ctxTitled, body, corerewriter.MetadataRewriteOption(meta)); err != nil {
+		t.Fatalf("Rewrite titled: %v", err)
+	}
+	if sinkTitled.title != "" {
+		t.Fatalf("already-titled conversation recorded %q, want empty", sinkTitled.title)
 	}
 }

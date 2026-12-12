@@ -250,7 +250,7 @@ func (s *Store) Conversations(ctx context.Context, f Filter, opt ConversationLis
 	detailWhere := appendWhereClause(where, "conversation_id IN ("+placeholders+")")
 	detailArgs := append(append([]any{}, args...), ids...)
 	turnRows, err := s.db.QueryContext(ctx, `SELECT conversation_id, subagent, input_tokens, user_agent, client_model, node
-		FROM requests`+detailWhere+` ORDER BY conversation_id ASC, ts ASC`, detailArgs...)
+		FROM requests`+detailWhere+` ORDER BY conversation_id ASC, ts ASC, seq ASC`, detailArgs...)
 	if err != nil {
 		return res, err
 	}
@@ -307,7 +307,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 		finish_reason, truncated, user_agent
 		FROM requests
 		WHERE conversation_id = ?
-		ORDER BY ts ASC
+		ORDER BY ts ASC, seq ASC
 		LIMIT ?`, conversationID, maxConversationTurns+1)
 	if err != nil {
 		return nil, err
@@ -424,6 +424,39 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 	}
 
 	detail.DistinctNodes = len(nodes)
+	if detail.TruncatedTurns {
+		var lastMS int64
+		if err := s.db.QueryRowContext(ctx, `SELECT
+			MAX(ts),
+			COUNT(*),
+			SUM(CASE WHEN subagent = 0 THEN 1 ELSE 0 END),
+			SUM(CASE WHEN subagent = 1 THEN 1 ELSE 0 END),
+			SUM(CASE WHEN `+failedExpr+` THEN 1 ELSE 0 END),
+			COALESCE(SUM(retries), 0),
+			SUM(CASE WHEN truncated = 1 THEN 1 ELSE 0 END),
+			COALESCE(SUM(input_tokens), 0),
+			COALESCE(SUM(output_tokens), 0),
+			COALESCE(SUM(cached_tokens), 0),
+			COALESCE(MAX(input_tokens), 0),
+			COUNT(DISTINCT CASE WHEN node != '' THEN node END)
+		FROM requests WHERE conversation_id = ?`, conversationID).Scan(
+			&lastMS,
+			&detail.Turns,
+			&detail.MainTurns,
+			&detail.SubagentTurns,
+			&detail.Errors,
+			&detail.Retries,
+			&detail.Truncated,
+			&detail.InputTokens,
+			&detail.OutputTokens,
+			&detail.CachedTokens,
+			&detail.PeakInput,
+			&detail.DistinctNodes,
+		); err != nil {
+			return nil, err
+		}
+		detail.LastTS = time.UnixMilli(lastMS).UTC()
+	}
 	detail.CacheHitRate = calcCacheHitRate(detail.InputTokens, detail.CachedTokens)
 
 	var title string

@@ -46,6 +46,7 @@ import type {
   ConversationDetail,
   ConversationSort,
   ConversationSummary,
+  ConversationTurn,
   GatewayKey,
   RequestRow,
   SeriesResponse,
@@ -177,6 +178,47 @@ function readInitialQuery() {
   };
 }
 
+function turnToRequestRow(
+  turn: ConversationTurn,
+  conversationId: string,
+  conversationTitle?: string,
+): RequestRow {
+  return {
+    requestId: turn.requestId,
+    sid: turn.requestId,
+    ts: turn.ts,
+    provider: turn.provider || '',
+    providerName: turn.providerName || '',
+    node: turn.node || '',
+    nodeName: turn.nodeName || '',
+    route: '',
+    routeName: '',
+    gatewayKey: '',
+    gatewayKeyName: '',
+    protocol: '',
+    model: turn.model || '',
+    clientModel: turn.clientModel || '',
+    effort: '',
+    status: turn.status,
+    error: turn.error,
+    errorClass: turn.errorClass,
+    durationMs: turn.durationMs,
+    ttftMs: turn.ttftMs,
+    retries: turn.retries,
+    subagent: turn.subagent,
+    conversationId,
+    conversationTitle,
+    inputTokens: turn.inputTokens,
+    outputTokens: turn.outputTokens,
+    cachedTokens: turn.cachedTokens,
+    stream: false,
+    finishReason: turn.finishReason,
+    truncated: turn.truncated,
+    bytesIn: 0,
+    bytesOut: 0,
+  };
+}
+
 export function RequestsPage({ config }: { config: ConfigResponse }) {
   const isMobile = useIsMobile();
   const labels = configLabels(config);
@@ -208,6 +250,11 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [ungroupedCount, setUngroupedCount] = useState(0);
   const [convDetail, setConvDetail] = useState<ConversationDetail | null>(null);
   const [convLoading, setConvLoading] = useState(false);
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const prevConversationIdRef = useRef(conversationId);
+  const loadedConvIdRef = useRef('');
+  const hasOverviewRef = useRef(false);
 
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rows, setRows] = useState<RequestRow[]>([]);
@@ -325,7 +372,6 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       finish: finish || undefined,
       truncated: truncated || undefined,
       early: early || undefined,
-      conversation: conversationId || undefined,
     }),
     [
       provider,
@@ -341,7 +387,6 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       finish,
       truncated,
       early,
-      conversationId,
     ],
   );
 
@@ -358,6 +403,10 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       const bucket = bucketFor(to.getTime() - from.getTime());
       setChartWindow({ from: from.getTime(), to: to.getTime(), bucket });
 
+      if (conversationIdRef.current) {
+        return;
+      }
+
       const activeMetric = metricRef.current;
       const activeGroupBy = groupByRef.current;
       lastLoadedGroupByRef.current = activeGroupBy;
@@ -370,6 +419,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         getSeries({ from, to, bucket, metric: activeMetric, ...filters }).catch(() => null),
       ]);
       if (seq !== loadSeqRef.current) return;
+      hasOverviewRef.current = true;
       setRows(list);
       setAlerts(activeAlerts);
       if (bSeq === breakdownSeqRef.current) {
@@ -456,9 +506,22 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   }, [view, conversationId, chartWindow, conversationSort, filters, tick]);
 
   useEffect(() => {
+    const prev = prevConversationIdRef.current;
+    prevConversationIdRef.current = conversationId;
+    if (prev && !conversationId && !hasOverviewRef.current) {
+      void load();
+    }
+  }, [conversationId, load]);
+
+  useEffect(() => {
     if (!conversationId) {
+      loadedConvIdRef.current = '';
       setConvDetail(null);
       return;
+    }
+    const switched = loadedConvIdRef.current !== conversationId;
+    if (switched) {
+      setConvDetail(null);
     }
     let active = true;
     setConvLoading(true);
@@ -467,10 +530,16 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       chartWindow ? { from: new Date(chartWindow.from), to: new Date(chartWindow.to) } : undefined,
     )
       .then((detail) => {
-        if (active) setConvDetail(detail);
+        if (!active) return;
+        loadedConvIdRef.current = conversationId;
+        setConvDetail(detail);
       })
       .catch((err) => {
-        if (active) message.error(err instanceof Error ? err.message : String(err));
+        if (!active) return;
+        if (switched) {
+          setConvDetail(null);
+        }
+        message.error(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
         if (active) setConvLoading(false);
@@ -1029,40 +1098,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
               onSelectTurn={(reqId) => {
                 const turn = convDetail?.turnsList.find((item) => item.requestId === reqId);
                 if (!turn) return;
-                setSelected({
-                  requestId: turn.requestId,
-                  sid: turn.requestId,
-                  ts: turn.ts,
-                  provider: turn.provider || '',
-                  providerName: turn.providerName || '',
-                  node: turn.node || '',
-                  nodeName: turn.nodeName || '',
-                  route: '',
-                  routeName: '',
-                  gatewayKey: '',
-                  gatewayKeyName: '',
-                  protocol: '',
-                  model: turn.model || '',
-                  clientModel: turn.clientModel || '',
-                  effort: '',
-                  status: turn.status,
-                  error: turn.error,
-                  errorClass: turn.errorClass,
-                  durationMs: turn.durationMs,
-                  ttftMs: turn.ttftMs,
-                  retries: turn.retries,
-                  subagent: turn.subagent,
-                  conversationId,
-                  conversationTitle: convDetail?.title,
-                  inputTokens: turn.inputTokens,
-                  outputTokens: turn.outputTokens,
-                  cachedTokens: turn.cachedTokens,
-                  stream: false,
-                  finishReason: turn.finishReason,
-                  truncated: turn.truncated,
-                  bytesIn: 0,
-                  bytesOut: 0,
-                });
+                setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
               }}
             />
           </div>
@@ -1092,42 +1128,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                     </Tag>
                   </Space>
                 }
-                onClick={() =>
-                  setSelected({
-                    requestId: turn.requestId,
-                    sid: turn.requestId,
-                    ts: turn.ts,
-                    provider: turn.provider || '',
-                    providerName: turn.providerName || '',
-                    node: turn.node || '',
-                    nodeName: turn.nodeName || '',
-                    route: '',
-                    routeName: '',
-                    gatewayKey: '',
-                    gatewayKeyName: '',
-                    protocol: '',
-                    model: turn.model || '',
-                    clientModel: turn.clientModel || '',
-                    effort: '',
-                    status: turn.status,
-                    error: turn.error,
-                    errorClass: turn.errorClass,
-                    durationMs: turn.durationMs,
-                    ttftMs: turn.ttftMs,
-                    retries: turn.retries,
-                    subagent: turn.subagent,
-                    conversationId,
-                    conversationTitle: convDetail?.title,
-                    inputTokens: turn.inputTokens,
-                    outputTokens: turn.outputTokens,
-                    cachedTokens: turn.cachedTokens,
-                    stream: false,
-                    finishReason: turn.finishReason,
-                    truncated: turn.truncated,
-                    bytesIn: 0,
-                    bytesOut: 0,
-                  })
-                }
+                onClick={() => setSelected(turnToRequestRow(turn, conversationId, convDetail?.title))}
               />
             );
           })}

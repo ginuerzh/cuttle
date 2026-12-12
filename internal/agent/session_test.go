@@ -72,3 +72,23 @@ func TestSessionIdentity_HeaderPriorityAndAgentPairing(t *testing.T) {
 		}
 	})
 }
+
+func TestConversationIDFromClientID(t *testing.T) {
+	conv := shaHex("sess-main")
+	ag := shaHex("sub-42")
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"other:abc", ""},
+		{"cuttle:", ""},
+		{"cuttle:" + conv, conv},
+		{"cuttle:" + conv + "|agent:" + ag, conv},
+	}
+	for _, tc := range cases {
+		if got := ConversationIDFromClientID(tc.in); got != tc.want {
+			t.Errorf("ConversationIDFromClientID(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
