@@ -71,10 +71,20 @@ type Admin struct {
 
 // Stats holds statistics storage settings (used from P4).
 type Stats struct {
-	Path           string   `yaml:"path" json:"path"`
-	RetainRequests Duration `yaml:"retainRequests" json:"retainRequests"`
-	RetainRollups  Duration `yaml:"retainRollups" json:"retainRollups"`
-	Capture        Capture  `yaml:"capture" json:"capture"`
+	Path              string   `yaml:"path" json:"path"`
+	RetainRequests    Duration `yaml:"retainRequests" json:"retainRequests"`
+	RetainRollups     Duration `yaml:"retainRollups" json:"retainRollups"`
+	Capture           Capture  `yaml:"capture" json:"capture"`
+	ConversationTitle *bool    `yaml:"conversationTitle,omitempty" json:"conversationTitle,omitempty"`
+}
+
+// ConversationTitleValue reports whether first-turn conversation title
+// extraction is enabled. Absent (nil) defaults to true.
+func (s Stats) ConversationTitleValue() bool {
+	if s.ConversationTitle == nil {
+		return true
+	}
+	return *s.ConversationTitle
 }
 
 // Usage holds the provider balance sampling settings.

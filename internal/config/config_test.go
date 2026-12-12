@@ -2718,3 +2718,24 @@ entrypoints:
 		t.Fatal("entrypoints[1] should be disabled")
 	}
 }
+
+func TestStatsConversationTitleConfig(t *testing.T) {
+	var def Stats
+	if !def.ConversationTitleValue() {
+		t.Fatal("default ConversationTitleValue = false, want true")
+	}
+	var cfg Config
+	if err := yaml.Unmarshal([]byte("stats:\n  conversationTitle: false\n"), &cfg); err != nil {
+		t.Fatalf("yaml.Unmarshal false: %v", err)
+	}
+	if cfg.Stats.ConversationTitleValue() {
+		t.Fatal("parsed conversationTitle: false, got true")
+	}
+	var cfgTrue Config
+	if err := yaml.Unmarshal([]byte("stats:\n  conversationTitle: true\n"), &cfgTrue); err != nil {
+		t.Fatalf("yaml.Unmarshal true: %v", err)
+	}
+	if !cfgTrue.Stats.ConversationTitleValue() {
+		t.Fatal("parsed conversationTitle: true, got false")
+	}
+}

@@ -450,7 +450,7 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 		hops:                make(map[provider.API]hop.Hop, len(inboundGroups)+1),
 		countTokensEstimate: routeNeedsCountTokensEstimate(plans),
 	}
-	def, err := buildVariantHop(r, build, "", plans, log, facts, captureMgr, &plan.rewriters)
+	def, err := buildVariantHop(r, build, "", plans, cfg.Stats.ConversationTitleValue(), log, facts, captureMgr, &plan.rewriters)
 	if err != nil {
 		return plan, err
 	}
@@ -466,7 +466,7 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 		if !needed[group.api] {
 			continue
 		}
-		h, err := buildVariantHop(r, build, group.api, plans, log, facts, captureMgr, &plan.rewriters)
+		h, err := buildVariantHop(r, build, group.api, plans, cfg.Stats.ConversationTitleValue(), log, facts, captureMgr, &plan.rewriters)
 		if err != nil {
 			return plan, err
 		}
@@ -477,7 +477,7 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 
 // buildVariantHop compiles one route variant. inbound is empty for the fallback
 // variant; otherwise every node uses its per-protocol target when it has one.
-func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans []nodePlan, log logger.Logger, facts *stats.Facts, captureMgr *capture.Manager, names *[]string) (hop.Hop, error) {
+func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans []nodePlan, conversationTitle bool, log logger.Logger, facts *stats.Facts, captureMgr *capture.Manager, names *[]string) (hop.Hop, error) {
 	variant := variantKey(inbound)
 	var nodes []*xconfig.NodeConfig
 	for _, np := range plans {
@@ -491,7 +491,7 @@ func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans
 		// unregistered and replaced by the next node's engine, so every node
 		// of the route would run the last node's target model.
 		name := buildRewriterName(build, r.ID, variant, np.node.ID)
-		if err := registerRewriter(name, np.provider, np.node, target, r.ID, facts, captureMgr, log); err != nil {
+		if err := registerRewriter(name, np.provider, np.node, target, r.ID, conversationTitle, facts, captureMgr, log); err != nil {
 			return nil, err
 		}
 		*names = append(*names, name)
@@ -802,7 +802,7 @@ func unregisterRewriters(names []string) {
 // and node. It must run before ParseHop because node parsing resolves rewriters
 // from the registry. The engine reports ids, so facts and captures are
 // attributed by id.
-func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target upstreamTarget, routeID string, facts *stats.Facts, captureMgr *capture.Manager, log logger.Logger) error {
+func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target upstreamTarget, routeID string, conversationTitle bool, facts *stats.Facts, captureMgr *capture.Manager, log logger.Logger) error {
 	registry.RewriterRegistry().Unregister(name)
 	if err := registry.RewriterRegistry().Register(name, gwrewriter.New(newNodeEngine(target), gwrewriter.Options{
 		Provider:        p.ID,
@@ -817,6 +817,7 @@ func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target 
 		// endpoint is a shim that rejects stop sequences; drop them instead of
 		// failing the whole request upstream.
 		DropStopSequences: target.responsesOnly,
+		ConversationTitle: conversationTitle,
 		Sink:              facts,
 		Capture:           captureMgr,
 		Logger:            log,

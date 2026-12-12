@@ -30,19 +30,26 @@ type Fact struct {
 	OutputTokens    int
 	CachedTokens    int
 	Stream          bool
-	FirstResponseAt time.Time
-	Updated         time.Time
+	ConversationTitle string
+	FirstResponseAt   time.Time
+	Updated           time.Time
 }
 
 // Facts correlates engine observations with the recorder by session id.
+const maxTitledConversations = 4096
+
 type Facts struct {
-	mu sync.Mutex
-	m  map[string]Fact
+	mu     sync.Mutex
+	m      map[string]Fact
+	titled map[string]struct{}
 }
 
 // NewFacts creates an empty fact store.
 func NewFacts() *Facts {
-	return &Facts{m: make(map[string]Fact)}
+	return &Facts{
+		m:      make(map[string]Fact),
+		titled: make(map[string]struct{}),
+	}
 }
 
 // Add merges one engine result into the fact for sid.
@@ -174,6 +181,62 @@ func (f *Facts) MarkFirstResponse(sid string, at time.Time) {
 		fact.Updated = at
 		f.m[sid] = fact
 	}
+}
+
+// AddConversationTitle records the first-turn title for sid idempotently so
+// upstream retries on the same sid never overwrite the initial extraction.
+func (f *Facts) AddConversationTitle(sid, title string) {
+	if f == nil || sid == "" || title == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fact := f.m[sid]
+	if fact.ConversationTitle != "" {
+		return
+	}
+	fact.ConversationTitle = title
+	fact.Updated = time.Now()
+	f.m[sid] = fact
+}
+
+// HasConversationTitle reports whether sid already carries an extracted title.
+func (f *Facts) HasConversationTitle(sid string) bool {
+	if f == nil || sid == "" {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.m[sid].ConversationTitle != ""
+}
+
+// MarkConversationTitled records that a conversation already has a stored title
+// in a bounded in-memory set so subsequent turns can skip redundant work.
+func (f *Facts) MarkConversationTitled(conversationID string) {
+	if f == nil || conversationID == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.titled == nil {
+		f.titled = make(map[string]struct{})
+	}
+	if len(f.titled) >= maxTitledConversations {
+		clear(f.titled)
+	}
+	f.titled[conversationID] = struct{}{}
+}
+
+// IsConversationTitled reports whether conversationID is known to have a title.
+func (f *Facts) IsConversationTitled(conversationID string) bool {
+	if f == nil || conversationID == "" {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.titled[conversationID]
+	return ok
 }
 
 // Take removes and returns the fact for sid.
