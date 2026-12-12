@@ -442,7 +442,12 @@ Open the overview, select a node, flip the capture switch on: the node's card ga
 - Deferred: admin node/provider input fields + existence validation (Task 2); no behaviour change for existing route+model rules (empty dimensions unconstrained).
 
 ### Task 2 record
-- (pending)
+- Date/status: 2026-12-12, done.
+- Repo + commit: cuttle `ba4ea3e5` (`feat(admin): validate node/provider capture rules and stream capture scopes`); this record lands in the follow-up docs commit.
+- Files changed: `internal/admin/handlers_capture.go` (captureRuleInput Node/Provider fields; handleCreateCapture validates all three ids in one locked section, 400 naming the kind; passes Node/Provider to AddRule), `internal/admin/handlers_events.go` (eventMessage Captures `json:"captures,omitempty"`, captureScopes() helper beside currentRouteHealth, filled in both snapshot writes), `internal/capture/capture.go` (CaptureScope type + Manager.Scopes() exact-scope projection over Rules()), `internal/admin/capture_test.go` (TestCaptureAPIRejectsUnknownNodeAndProvider — config fields ID/Name/Provider verified against config.go, brief shape used verbatim), `internal/admin/events_test.go` (eventSnapshot.Captures field, readRawSnapshot helper, TestSnapshotCarriesCaptures: node row present, wide route+node rule excluded, captures absent on fresh server).
+- Tests/commands: RED `GOWORK=off go test ./internal/admin/ -run 'TestCaptureAPI|TestSnapshotCarriesCaptures' -count=1` failed to build (`undefined: capture.CaptureScope`) before implementation; GREEN `GOWORK=off go test ./internal/admin/ ./internal/capture/ -count=1` ok; `GOWORK=off go build ./... && GOWORK=off go vet ./...` clean; full suite `GOWORK=off go test ./... -count=1` all 17 packages ok (admin 21.6s).
+- Review findings/fixes: none yet (review is dispatched separately).
+- Deferred: frontend panel toggle + graph badge (Task 3); Session-page modal gains no node/provider pickers (spec non-goal).
 
 ### Task 3 record
 - (pending)
