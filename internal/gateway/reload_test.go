@@ -154,7 +154,7 @@ func TestReloadAppliesCapturePolicy(t *testing.T) {
 	}
 	gw := startGateway(t, cfg)
 	m := gw.Capture()
-	if _, ok := m.Start("s", "r", "m"); !ok {
+	if _, ok := m.Start("s", "r", "", "", "m"); !ok {
 		t.Fatal("not captured before reload")
 	}
 	m.Offer("s", "request", []byte("abcdef"), []byte("ghijkl"), "", 0, 0)
@@ -174,7 +174,7 @@ func TestReloadAppliesCapturePolicy(t *testing.T) {
 	}
 
 	m = gw.Capture()
-	if _, ok := m.Start("s2", "r", "m"); !ok {
+	if _, ok := m.Start("s2", "r", "", "", "m"); !ok {
 		t.Fatal("not captured after reload")
 	}
 	m.Offer("s2", "request", []byte("abcdef"), []byte("ghijkl"), "", 0, 0)

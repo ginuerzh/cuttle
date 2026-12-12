@@ -51,7 +51,7 @@ func (s *Server) handleCreateCapture(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rule, err := s.capture.AddRule(in.Route, in.ClientModel, in.Reason, in.Limit,
+	rule, err := s.capture.AddRule(in.Route, "", "", in.ClientModel, in.Reason, in.Limit,
 		time.Duration(in.TTLSeconds)*time.Second)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

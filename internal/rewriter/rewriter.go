@@ -230,7 +230,7 @@ func (r *Rewriter) captureRewrite(meta engine.Meta, original, rewritten []byte, 
 		if model == "" {
 			model = requestModel(meta.URI, original)
 		}
-		if _, ok := r.opts.Capture.Start(meta.SID, r.opts.Route, model); !ok {
+		if _, ok := r.opts.Capture.Start(meta.SID, r.opts.Route, r.opts.Node, r.opts.Provider, model); !ok {
 			return
 		}
 		r.opts.Capture.Offer(meta.SID, "request", original, rewritten, "", 0, attempt)

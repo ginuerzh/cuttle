@@ -355,7 +355,7 @@ func TestRecorderCaptureErrorMode(t *testing.T) {
 		{"ok", 200, ""},
 		{"bad", 500, "boom"},
 	} {
-		if _, ok := mgr.Start(tc.sid, "r", "m"); !ok {
+		if _, ok := mgr.Start(tc.sid, "r", "", "", "m"); !ok {
 			t.Fatalf("%s not captured", tc.sid)
 		}
 		mgr.Offer(tc.sid, "request", []byte("in"), []byte("out"), "", 0, 0)
@@ -805,7 +805,7 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 		rec := NewRecorder(s, NewFacts(), nil, mgr)
 		// header mode opens no capture session: Start declines and Record
 		// synthesizes the snapshot without one.
-		if _, ok := mgr.Start("hdr", "r", "m"); ok {
+		if _, ok := mgr.Start("hdr", "r", "", "", "m"); ok {
 			t.Fatal("header mode opened a capture session")
 		}
 		if err := rec.Record(ctx, snapshotBody(t, "hdr", snapshotHTTP(200), "r/p/n", "")); err != nil {
@@ -866,7 +866,7 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 		s := newStore(t)
 		mgr := capture.NewManager(capture.Policy{Mode: "errors", MaxBytes: 64})
 		rec := NewRecorder(s, NewFacts(), nil, mgr)
-		if _, ok := mgr.Start("err-ok", "r", "m"); !ok {
+		if _, ok := mgr.Start("err-ok", "r", "", "", "m"); !ok {
 			t.Fatal("errors mode did not open a session")
 		}
 		mgr.Offer("err-ok", "request", []byte("in"), []byte("out"), "", 0, 0)
@@ -894,7 +894,7 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 		s := newStore(t)
 		mgr := capture.NewManager(capture.Policy{Mode: "errors", MaxBytes: 64})
 		rec := NewRecorder(s, NewFacts(), nil, mgr)
-		if _, ok := mgr.Start("err-bad", "r", "m"); !ok {
+		if _, ok := mgr.Start("err-bad", "r", "", "", "m"); !ok {
 			t.Fatal("errors mode did not open a session")
 		}
 		mgr.Offer("err-bad", "request", []byte("in"), []byte("out"), "", 0, 0)
@@ -918,7 +918,7 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 		s := newStore(t)
 		mgr := capture.NewManager(capture.Policy{Mode: "sample", SampleRate: 0, MaxBytes: 64})
 		rec := NewRecorder(s, NewFacts(), nil, mgr)
-		if _, ok := mgr.Start("sampled-out", "r", "m"); ok {
+		if _, ok := mgr.Start("sampled-out", "r", "", "", "m"); ok {
 			t.Fatal("sampleRate 0 opened a session")
 		}
 		if err := rec.Record(ctx, snapshotBody(t, "sampled-out", snapshotHTTP(200), "r/p/n", "")); err != nil {
@@ -940,11 +940,11 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 	t.Run("matching rule in header mode yields one bodies and headers row", func(t *testing.T) {
 		s := newStore(t)
 		mgr := capture.NewManager(capture.Policy{Mode: "header", MaxBytes: 64})
-		if _, err := mgr.AddRule("r", "m", "investigate", 10, time.Hour); err != nil {
+		if _, err := mgr.AddRule("r", "", "", "m", "investigate", 10, time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		rec := NewRecorder(s, NewFacts(), nil, mgr)
-		if _, ok := mgr.Start("ruled", "r", "m"); !ok {
+		if _, ok := mgr.Start("ruled", "r", "", "", "m"); !ok {
 			t.Fatal("rule did not open a session")
 		}
 		mgr.Offer("ruled", "request", []byte("in"), []byte("out"), "", 0, 0)
@@ -1099,10 +1099,10 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 	t.Run("mode off with on-demand rule captures attempt response headers", func(t *testing.T) {
 		s := newStore(t)
 		mgr := capture.NewManager(capture.Policy{Mode: "off"})
-		if _, err := mgr.AddRule("r", "", "debug", 5, time.Hour); err != nil {
+		if _, err := mgr.AddRule("r", "", "", "", "debug", 5, time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := mgr.Start("off-rule", "r", "m"); !ok {
+		if _, ok := mgr.Start("off-rule", "r", "", "", "m"); !ok {
 			t.Fatal("rule did not start capture")
 		}
 		rec := NewRecorder(s, NewFacts(), nil, mgr)

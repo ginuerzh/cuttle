@@ -52,6 +52,8 @@ type Policy struct {
 type Rule struct {
 	ID          string        `json:"id"`
 	Route       string        `json:"route,omitempty"`
+	Node        string        `json:"node,omitempty"`
+	Provider    string        `json:"provider,omitempty"`
 	ClientModel string        `json:"clientModel,omitempty"`
 	Reason      string        `json:"reason"`
 	Limit       int           `json:"limit"`
@@ -202,7 +204,7 @@ func copyHeaderNames(in []string) []string {
 }
 
 // AddRule creates a bounded on-demand rule.
-func (m *Manager) AddRule(route, clientModel, reason string, limit int, ttl time.Duration) (Rule, error) {
+func (m *Manager) AddRule(route, node, provider, clientModel, reason string, limit int, ttl time.Duration) (Rule, error) {
 	if limit <= 0 || limit > MaxRuleLimit {
 		return Rule{}, fmt.Errorf("limit must be between 1 and %d", MaxRuleLimit)
 	}
@@ -221,6 +223,8 @@ func (m *Manager) AddRule(route, clientModel, reason string, limit int, ttl time
 	r := Rule{
 		ID:          fmt.Sprintf("cap-%d", m.nextID),
 		Route:       strings.TrimSpace(route),
+		Node:        strings.TrimSpace(node),
+		Provider:    strings.TrimSpace(provider),
 		ClientModel: strings.TrimSpace(clientModel),
 		Reason:      reason,
 		Limit:       limit,
@@ -254,7 +258,7 @@ func (m *Manager) RemoveRule(id string) bool {
 }
 
 // Start decides whether the request identified by sid is captured.
-func (m *Manager) Start(sid, route, clientModel string) (string, bool) {
+func (m *Manager) Start(sid, route, node, provider, clientModel string) (string, bool) {
 	if sid == "" {
 		return "", false
 	}
@@ -273,6 +277,12 @@ func (m *Manager) Start(sid, route, clientModel string) (string, bool) {
 			continue
 		}
 		if r.Route != "" && r.Route != route {
+			continue
+		}
+		if r.Node != "" && r.Node != node {
+			continue
+		}
+		if r.Provider != "" && r.Provider != provider {
 			continue
 		}
 		if r.ClientModel != "" && !globMatch(r.ClientModel, clientModel) {
