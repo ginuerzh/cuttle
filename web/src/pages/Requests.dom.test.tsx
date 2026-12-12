@@ -230,6 +230,51 @@ describe('RequestsPage trend and zoomStack', () => {
     expect(reset!.to.getTime() - reset!.from.getTime()).toBeGreaterThan(60 * 60_000);
   });
 
+  it('zooms deeper instead of resetting when clicking bar 0 while already zoomed', async () => {
+    const now = Date.now();
+    getSeriesMock.mockResolvedValue({
+      bucket: '2m0s',
+      points: [{ bucket: new Date(now - 60_000).toISOString(), requests: 3, errors: 0 }],
+    });
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    // Level 1 zoom
+    click(container.querySelector('rect[data-bar="0"]') as unknown as SVGRectElement);
+    await settle();
+    expect(container.textContent).not.toContain('返回上级视图');
+
+    // Level 2 zoom by clicking bar 0 again (must push, not reset zoomStack)
+    click(container.querySelector('rect[data-bar="0"]') as unknown as SVGRectElement);
+    await settle();
+    expect(container.textContent).toContain('返回上级视图');
+  });
+
+  it('refetches only breakdown when switching breakdown dimension tab', async () => {
+    const { container } = render(<RequestsPage config={config} />);
+    await settle();
+
+    const reqCallsBefore = getRequestsMock.mock.calls.length;
+    const seriesCallsBefore = getSeriesMock.mock.calls.length;
+    const bdCallsBefore = getBreakdownMock.mock.calls.length;
+
+    const panel = container.querySelector('[data-role="breakdown-panel"]') as HTMLElement;
+    const providerTab = Array.from(panel.querySelectorAll('.ant-segmented-item-label')).find(
+      (el) => el.textContent === '提供商',
+    ) as HTMLElement | undefined;
+    if (providerTab) {
+      click(providerTab);
+    } else {
+      selectOption(panel, '节点', '提供商');
+    }
+    await settle();
+
+    expect(getRequestsMock.mock.calls.length).toBe(reqCallsBefore);
+    expect(getSeriesMock.mock.calls.length).toBe(seriesCallsBefore);
+    expect(getBreakdownMock.mock.calls.length).toBe(bdCallsBefore + 1);
+    expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ groupBy: 'provider' }));
+  });
+
   it('does not refetch requests or breakdown when switching among non-latency metrics', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();

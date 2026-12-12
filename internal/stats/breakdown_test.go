@@ -138,3 +138,27 @@ func TestBreakdownRejectsUnknownGroupBy(t *testing.T) {
 		}
 	}
 }
+
+func TestBreakdownClampsCacheHitRate(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 11, 11, 16, 0, 0, 0, time.UTC)
+
+	if err := s.Insert(ctx, Request{
+		ID:           "dirty-cache",
+		TS:           base.Add(time.Minute),
+		Node:         "n1",
+		Status:       200,
+		InputTokens:  100,
+		CachedTokens: 150,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Breakdown(ctx, Filter{From: base, To: base.Add(time.Hour)}, BreakdownOptions{GroupBy: "node"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.KPI.CacheHitRate != 1.0 {
+		t.Fatalf("CacheHitRate = %v, want 1.0", got.KPI.CacheHitRate)
+	}
+}

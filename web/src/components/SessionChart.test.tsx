@@ -246,4 +246,52 @@ describe('SessionChart', () => {
     expect(range.from.getTime()).toBe(from);
     expect(range.to.getTime()).toBe(from + 3 * bucket);
   });
+
+  it('does not swallow the next bar click when a brush drag ends without a click event', () => {
+    const onSelect = vi.fn();
+    const onBrushRange = vi.fn();
+    const { container } = render(
+      <SessionChart
+        points={[
+          { bucket: new Date(from).toISOString(), requests: 2, errors: 0 },
+          { bucket: new Date(from + bucket).toISOString(), requests: 3, errors: 0 },
+          { bucket: new Date(from + 2 * bucket).toISOString(), requests: 1, errors: 0 },
+        ]}
+        from={from}
+        to={to}
+        bucket={bucket}
+        onSelect={onSelect}
+        onBrushRange={onBrushRange}
+      />,
+    );
+
+    const svg = container.querySelector('svg') as SVGSVGElement;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 92,
+      right: 300,
+      bottom: 92,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    act(() => {
+      svg.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, button: 0 }));
+      svg.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 220 }));
+      svg.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 220 }));
+    });
+    expect(onBrushRange).toHaveBeenCalledTimes(1);
+
+    // Subsequent intentional click on bar 1 (after pointerdown/pointerup) must still fire onSelect
+    const bar = container.querySelector('rect[data-bar="1"]') as unknown as SVGRectElement;
+    act(() => {
+      svg.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 150, button: 0 }));
+      svg.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 150 }));
+      bar.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onSelect).toHaveBeenCalledWith(from + bucket);
+  });
 });

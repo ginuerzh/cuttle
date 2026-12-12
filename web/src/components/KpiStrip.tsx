@@ -28,7 +28,7 @@ function renderDelta(
   current: number | undefined,
   prev: number | undefined,
   higherIsBetter: boolean,
-  unit: 'pct' | 'pp' | 'ms' = 'pct',
+  unit: 'pct' | 'pp' = 'pct',
 ) {
   if (current == null || prev == null) return null;
   if (unit === 'pp') {
@@ -108,7 +108,12 @@ export function KpiStrip({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {t('请求与错误率')}
           </Typography.Text>
-          {renderDelta(kpi.errorRate, previous?.errorRate, false, 'pp')}
+          {renderDelta(
+            kpi.requests > 0 ? kpi.errorRate : undefined,
+            previous && previous.requests > 0 ? previous.errorRate : undefined,
+            false,
+            'pp',
+          )}
         </div>
         <div style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>
           {formatCompact(kpi.requests)}
@@ -150,7 +155,12 @@ export function KpiStrip({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {t('Token 与缓存命中')}
           </Typography.Text>
-          {renderDelta(kpi.cacheHitRate, previous?.cacheHitRate, true, 'pp')}
+          {renderDelta(
+            kpi.inputTokens > 0 ? kpi.cacheHitRate : undefined,
+            previous && previous.inputTokens > 0 ? previous.cacheHitRate : undefined,
+            true,
+            'pp',
+          )}
         </div>
         <div style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>
           {formatCompact(totalTokens)}

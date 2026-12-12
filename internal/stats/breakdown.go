@@ -249,7 +249,11 @@ func (s *Store) windowKPI(ctx context.Context, f Filter) (WindowKPI, error) {
 		kpi.ErrorRate = float64(kpi.Errors) / float64(kpi.Requests)
 	}
 	if kpi.InputTokens > 0 {
-		kpi.CacheHitRate = float64(kpi.CachedTokens) / float64(kpi.InputTokens)
+		rate := float64(kpi.CachedTokens) / float64(kpi.InputTokens)
+		if rate > 1 {
+			rate = 1
+		}
+		kpi.CacheHitRate = rate
 	}
 	if tpsOut > 0 && tpsGenMS > 0 {
 		v := float64(tpsOut) / (float64(tpsGenMS) / 1000.0)

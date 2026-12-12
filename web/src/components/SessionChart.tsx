@@ -144,6 +144,7 @@ export function SessionChart({
 
   const handlePointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    suppressClickRef.current = false;
     const idx = resolveIndex(e.clientX);
     dragRef.current = {
       active: true,
@@ -177,6 +178,9 @@ export function SessionChart({
       const endIdx = resolveIndex(e.clientX);
       const range = rangeFromBrush(bars, drag.startIdx, endIdx, bucket, to);
       suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
       setBrush(null);
       if (range) onBrushRange(range);
       return;
@@ -261,17 +265,6 @@ export function SessionChart({
                     style={{ pointerEvents: 'none' }}
                   />
                 ))}
-                {p95Geom?.singles.map(([cx, cy], i) => (
-                  <circle
-                    key={`p95-dot-${i}`}
-                    data-series="ttftP95-point"
-                    cx={cx}
-                    cy={cy}
-                    r={3}
-                    fill="#f59e0b"
-                    style={{ pointerEvents: 'none' }}
-                  />
-                ))}
                 {p50Geom?.paths.map((d, i) => (
                   <path
                     key={`p50-${i}`}
@@ -281,17 +274,6 @@ export function SessionChart({
                     stroke="#0ea5e9"
                     strokeWidth={1.75}
                     vectorEffect="non-scaling-stroke"
-                    style={{ pointerEvents: 'none' }}
-                  />
-                ))}
-                {p50Geom?.singles.map(([cx, cy], i) => (
-                  <circle
-                    key={`p50-dot-${i}`}
-                    data-series="ttftP50-point"
-                    cx={cx}
-                    cy={cy}
-                    r={3}
-                    fill="#0ea5e9"
                     style={{ pointerEvents: 'none' }}
                   />
                 ))}
@@ -307,12 +289,11 @@ export function SessionChart({
                   <g key={bar.bucket} opacity={dimmed ? 0.35 : 1}>
                     <rect
                       data-bar={index}
-                      data-series="requests"
                       x={x + GAP}
-                      y={height - total}
+                      y={0}
                       width={BAR - GAP * 2}
-                      height={total}
-                      fill={isSelected ? '#0ea5e9' : '#94a3b8'}
+                      height={height}
+                      fill={isSelected ? 'rgba(14,165,233,0.12)' : 'transparent'}
                       style={{ cursor: 'pointer' }}
                       onClick={() => handleBarClick(bar.bucket, isSelected)}
                     >
@@ -323,6 +304,15 @@ export function SessionChart({
                         })}`}
                       </title>
                     </rect>
+                    <rect
+                      data-series="requests"
+                      x={x + GAP}
+                      y={height - total}
+                      width={BAR - GAP * 2}
+                      height={total}
+                      fill={isSelected ? '#0ea5e9' : '#94a3b8'}
+                      style={{ pointerEvents: 'none' }}
+                    />
                     {errors > 0 ? (
                       <rect
                         data-series="errors"
@@ -399,6 +389,41 @@ export function SessionChart({
               />
             ) : null}
           </svg>
+
+          {metric === 'latency' && ((p95Geom?.singles.length ?? 0) > 0 || (p50Geom?.singles.length ?? 0) > 0) ? (
+            <svg
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height,
+                pointerEvents: 'none',
+                overflow: 'visible',
+              }}
+            >
+              {p95Geom?.singles.map(([cx, cy], i) => (
+                <circle
+                  key={`p95-dot-${i}`}
+                  data-series="ttftP95-point"
+                  cx={`${(cx / width) * 100}%`}
+                  cy={cy}
+                  r={3}
+                  fill="#f59e0b"
+                />
+              ))}
+              {p50Geom?.singles.map(([cx, cy], i) => (
+                <circle
+                  key={`p50-dot-${i}`}
+                  data-series="ttftP50-point"
+                  cx={`${(cx / width) * 100}%`}
+                  cy={cy}
+                  r={3}
+                  fill="#0ea5e9"
+                />
+              ))}
+            </svg>
+          ) : null}
 
           {hoveredBar && !brush ? (
             <div

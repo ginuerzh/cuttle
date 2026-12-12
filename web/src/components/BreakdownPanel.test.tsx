@@ -116,4 +116,50 @@ describe('BreakdownPanel', () => {
     });
     expect(onSelectKey).toHaveBeenCalledWith('node', 'n2');
   });
+
+  it('renders empty-key rows as non-interactive without firing onSelectKey', () => {
+    const onSelectKey = vi.fn();
+    const { container } = render(
+      <BreakdownPanel
+        groupBy="route"
+        onGroupByChange={() => undefined}
+        onSelectKey={onSelectKey}
+        data={{
+          groupBy: 'route',
+          kpi: {
+            requests: 4,
+            errors: 0,
+            errorRate: 0,
+            retriedRequests: 0,
+            totalAttempts: 4,
+            truncated: 0,
+            earlyFinish: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            cacheHitRate: 0,
+          },
+          items: [
+            {
+              key: '',
+              requests: 4,
+              errors: 0,
+              retriedRequests: 0,
+              truncated: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              cachedTokens: 0,
+            },
+          ],
+        }}
+      />,
+    );
+
+    const row = container.querySelector('[data-breakdown-key=""]') as HTMLElement;
+    expect(row.tagName).toBe('DIV');
+    act(() => {
+      row.click();
+    });
+    expect(onSelectKey).not.toHaveBeenCalled();
+  });
 });

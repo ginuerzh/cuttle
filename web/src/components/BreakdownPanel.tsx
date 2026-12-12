@@ -91,31 +91,26 @@ export function BreakdownPanel({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {items.map((item) => {
             const pct = Math.min(100, (item.requests / total) * 100);
-            const isActive = activeKey != null && activeKey !== '' && activeKey === item.key;
+            const clickable = item.key !== '';
+            const isActive = clickable && activeKey != null && activeKey !== '' && activeKey === item.key;
             const displayLabel = item.label || item.key || '—';
-            return (
-              <button
-                key={item.key || '__empty__'}
-                type="button"
-                data-breakdown-key={item.key}
-                data-active={isActive ? '1' : '0'}
-                onClick={() => onSelectKey(groupBy, item.key)}
-                style={{
-                  position: 'relative',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  width: '100%',
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  border: isActive ? '1px solid #0ea5e9' : '1px solid #e2e8f0',
-                  background: isActive ? 'rgba(14,165,233,0.08)' : 'transparent',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  overflow: 'hidden',
-                }}
-              >
+            const rowStyle = {
+              position: 'relative' as const,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              width: '100%',
+              padding: '6px 10px',
+              borderRadius: 6,
+              border: isActive ? '1px solid #0ea5e9' : '1px solid #e2e8f0',
+              background: isActive ? 'rgba(14,165,233,0.08)' : 'transparent',
+              cursor: clickable ? 'pointer' : 'default',
+              textAlign: 'left' as const,
+              overflow: 'hidden',
+            };
+            const rowContent = (
+              <>
                 <span
                   aria-hidden="true"
                   style={{
@@ -151,7 +146,28 @@ export function BreakdownPanel({
                     </Typography.Text>
                   ) : null}
                 </span>
+              </>
+            );
+            return clickable ? (
+              <button
+                key={item.key}
+                type="button"
+                data-breakdown-key={item.key}
+                data-active={isActive ? '1' : '0'}
+                onClick={() => onSelectKey(groupBy, item.key)}
+                style={rowStyle}
+              >
+                {rowContent}
               </button>
+            ) : (
+              <div
+                key="__empty__"
+                data-breakdown-key=""
+                data-active="0"
+                style={rowStyle}
+              >
+                {rowContent}
+              </div>
             );
           })}
           {data?.others ? (

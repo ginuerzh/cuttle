@@ -121,4 +121,39 @@ describe('KpiStrip', () => {
 
     expect(container.textContent).toContain('—');
   });
+
+  it('omits rate delta badges when previous window had zero traffic or zero input tokens', () => {
+    const { container } = render(
+      <KpiStrip
+        kpi={{
+          requests: 20,
+          errors: 2,
+          errorRate: 0.1,
+          retriedRequests: 0,
+          totalAttempts: 20,
+          truncated: 0,
+          earlyFinish: 0,
+          inputTokens: 1000,
+          outputTokens: 200,
+          cachedTokens: 500,
+          cacheHitRate: 0.5,
+        }}
+        previous={{
+          requests: 0,
+          errors: 0,
+          errorRate: 0,
+          retriedRequests: 0,
+          totalAttempts: 0,
+          truncated: 0,
+          earlyFinish: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedTokens: 0,
+          cacheHitRate: 0,
+        }}
+      />,
+    );
+
+    expect(container.textContent).not.toContain('pp');
+  });
 });

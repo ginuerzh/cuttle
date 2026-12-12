@@ -177,6 +177,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [truncated, setTruncated] = useState(initial.truncated);
   const [early, setEarly] = useState(initial.early);
   const [gatewayKeys, setGatewayKeys] = useState<GatewayKey[]>([]);
+  const [clientModelInput, setClientModelInput] = useState(initial.clientModel);
   const [clientModel, setClientModel] = useState(initial.clientModel);
   const [errorsOnly, setErrorsOnly] = useState(initial.errorsOnly);
   const [capturedOnly, setCapturedOnly] = useState(initial.capturedOnly);
@@ -211,7 +212,26 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
 
   const metricRef = useRef<SessionChartMetric>(metric);
   metricRef.current = metric;
+  const groupByRef = useRef<BreakdownDimension>(groupBy);
+  groupByRef.current = groupBy;
+  const lastLoadedGroupByRef = useRef<BreakdownDimension>(groupBy);
   const hasLatencyRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const seriesSeqRef = useRef(0);
+  const breakdownSeqRef = useRef(0);
+
+  const applyClientModel = useCallback((next: string) => {
+    setClientModelInput(next);
+    setClientModel(next);
+  }, []);
+
+  useEffect(() => {
+    if (clientModelInput === clientModel) return;
+    const timer = window.setTimeout(() => {
+      setClientModel(clientModelInput);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [clientModelInput, clientModel]);
 
   // Sync whitelisted filter parameters to URL query string without clobbering
   // unrelated query params.
@@ -297,6 +317,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   );
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const sSeq = ++seriesSeqRef.current;
+    const bSeq = ++breakdownSeqRef.current;
     setLoading(true);
     setSeriesFailed(false);
     setBreakdownFailed(false);
@@ -307,30 +330,74 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       setChartWindow({ from: from.getTime(), to: to.getTime(), bucket });
 
       const activeMetric = metricRef.current;
+      const activeGroupBy = groupByRef.current;
+      lastLoadedGroupByRef.current = activeGroupBy;
       hasLatencyRef.current = activeMetric === 'latency';
 
       const [list, bd, activeAlerts, trend] = await Promise.all([
         getRequests({ from, to, ...filters, limit: 200 }),
-        getBreakdown({ from, to, groupBy, limit: 6, compare: true, ...filters }).catch(() => null),
+        getBreakdown({ from, to, groupBy: activeGroupBy, limit: 6, compare: true, ...filters }).catch(() => null),
         getAlerts().catch(() => [] as Alert[]),
         getSeries({ from, to, bucket, metric: activeMetric, ...filters }).catch(() => null),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setRows(list);
-      setBreakdown(bd);
-      setBreakdownFailed(bd === null);
       setAlerts(activeAlerts);
-      setSeries(trend);
-      setSeriesFailed(trend === null);
+      if (bSeq === breakdownSeqRef.current) {
+        setBreakdown(bd);
+        setBreakdownFailed(bd === null);
+      }
+      if (sSeq === seriesSeqRef.current) {
+        setSeries(trend);
+        setSeriesFailed(trend === null);
+        hasLatencyRef.current = activeMetric === 'latency' && trend !== null;
+      }
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       message.error(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [rangeMs, filters, zoom, groupBy]);
+  }, [rangeMs, filters, zoom]);
 
   useEffect(() => {
     void load();
   }, [load, tick]);
+
+  // Switching breakdown dimension on an already-loaded window fetches only the
+  // breakdown endpoint for the current chartWindow without drifting the range
+  // or reloading requests/series/alerts.
+  useEffect(() => {
+    if (!chartWindow || groupBy === lastLoadedGroupByRef.current) return;
+    let cancelled = false;
+    const bSeq = ++breakdownSeqRef.current;
+    lastLoadedGroupByRef.current = groupBy;
+    setBreakdownFailed(false);
+    void getBreakdown({
+      from: new Date(chartWindow.from),
+      to: new Date(chartWindow.to),
+      groupBy,
+      limit: 6,
+      compare: true,
+      ...filters,
+    })
+      .then((bd) => {
+        if (!cancelled && bSeq === breakdownSeqRef.current) {
+          setBreakdown(bd);
+          setBreakdownFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && bSeq === breakdownSeqRef.current) {
+          setBreakdownFailed(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [groupBy, chartWindow, filters]);
 
   // Switching to latency on an already-loaded window fetches only the latency
   // series (never re-querying requests or breakdown). Switching among
@@ -338,6 +405,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   useEffect(() => {
     if (metric !== 'latency' || hasLatencyRef.current || !chartWindow) return;
     let cancelled = false;
+    const sSeq = ++seriesSeqRef.current;
     hasLatencyRef.current = true;
     void getSeries({
       from: new Date(chartWindow.from),
@@ -347,13 +415,13 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       ...filters,
     })
       .then((trend) => {
-        if (!cancelled) {
+        if (!cancelled && sSeq === seriesSeqRef.current) {
           setSeries(trend);
           setSeriesFailed(false);
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && sSeq === seriesSeqRef.current) {
           hasLatencyRef.current = false;
           setSeriesFailed(true);
         }
@@ -403,7 +471,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         setRoute((cur) => (cur === key ? '' : key));
         break;
       case 'client_model':
-        setClientModel((cur) => (cur === key ? '' : key));
+        applyClientModel(clientModel === key ? '' : key);
         break;
       case 'gateway_key':
         setGatewayKey((cur) => (cur === key ? '' : key));
@@ -491,7 +559,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     activeChips.push({
       id: 'clientModel',
       label: `${t('请求模型')}: ${clientModel.trim()}`,
-      onClear: () => setClientModel(''),
+      onClear: () => applyClientModel(''),
     });
   }
   if (subagent) {
@@ -550,7 +618,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     setNode('');
     setEntrypoint('');
     setGatewayKey('');
-    setClientModel('');
+    applyClientModel('');
     setSubagent('');
     setFinish('');
     setTruncated('');
@@ -749,8 +817,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         <Input
           size="small"
           placeholder="client model"
-          value={clientModel}
-          onChange={(e) => setClientModel(e.target.value)}
+          value={clientModelInput}
+          onChange={(e) => setClientModelInput(e.target.value)}
           style={{ width: isMobile ? '100%' : 160 }}
         />
         <Popover
@@ -850,7 +918,6 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             bucket={chartWindow.bucket}
             metric={metric}
             onMetricChange={setMetric}
-            selected={zoom?.from}
             failed={seriesFailed}
             onSelect={(b) => {
               if (b === undefined) {
