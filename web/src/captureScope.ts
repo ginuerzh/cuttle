@@ -7,7 +7,12 @@ export function captureScopeOf(graphId: string): { kind: CaptureKind; id: string
   const kinds: CaptureKind[] = ['route', 'node', 'provider'];
   for (const kind of kinds) {
     const prefix = `${kind}:`;
-    if (graphId.startsWith(prefix)) return { kind, id: graphId.slice(prefix.length) };
+    if (!graphId.startsWith(prefix)) continue;
+    const id = graphId.slice(prefix.length);
+    // An edge-shaped id (`node:n1|provider:p1`, `route:r1->node:n1`) names a
+    // pair of entities, not one entity, so it has no single capture scope.
+    if (id.includes('|') || id.includes('->')) return undefined;
+    return { kind, id };
   }
   return undefined;
 }

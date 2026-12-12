@@ -263,6 +263,62 @@ describe('NodePanel activity list', () => {
     act(() => off.root.unmount());
   });
 
+  it('reads on when the overview passed an empty list but the server has an exact rule', async () => {
+    const exact = {
+      id: 'cap_0000000001',
+      node: 'n_0000000001',
+      reason: 'panel:quick',
+      limit: 200,
+      ttl: 300,
+      created: '',
+      expires: '',
+      used: 0,
+    };
+    listCaptureRulesMock.mockImplementation(async () => [exact]);
+    const { container, root } = render(
+      <NodePanel config={config} id="node:n_0000000001" metrics={metrics} since="" rangeMs={3_600_000} captureRules={[]} />,
+    );
+    await settle();
+
+    const sw = container.querySelector('[role="switch"]');
+    if (!sw) throw new Error('capture switch not found');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    act(() => root.unmount());
+  });
+
+  it('keeps deleting the remaining exact rules when one delete fails, then resyncs from the server', async () => {
+    const a = { id: 'cap_a', node: 'n_0000000001', reason: 'panel:quick', limit: 200, ttl: 300, created: '', expires: '', used: 0 };
+    const b = { id: 'cap_b', node: 'n_0000000001', reason: 'panel:quick', limit: 200, ttl: 300, created: '', expires: '', used: 0 };
+    const c = { id: 'cap_c', node: 'n_0000000001', reason: 'panel:quick', limit: 200, ttl: 300, created: '', expires: '', used: 0 };
+    listCaptureRulesMock.mockImplementation(async () => [a, b, c]);
+    deleteCaptureRuleMock.mockImplementation(async (id: string) => {
+      if (id === 'cap_b') throw new Error('gone');
+      return undefined;
+    });
+    const onChange = vi.fn();
+    const { container, root } = render(
+      <NodePanel config={config} id="node:n_0000000001" metrics={metrics} since="" rangeMs={3_600_000} onCaptureRulesChange={onChange} />,
+    );
+    await settle();
+    // After the toggle the panel refetches: only the failed rule is still on the server.
+    listCaptureRulesMock.mockImplementation(async () => [b]);
+    const sw = container.querySelector('[role="switch"]');
+    if (!sw) throw new Error('capture switch not found');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    click(sw);
+    await settle();
+    await settle();
+
+    expect(deleteCaptureRuleMock).toHaveBeenCalledWith('cap_a');
+    expect(deleteCaptureRuleMock).toHaveBeenCalledWith('cap_b');
+    expect(deleteCaptureRuleMock).toHaveBeenCalledWith('cap_c');
+    // State was refreshed from the server before the error surfaced, so a retry
+    // targets only the rule that is actually still there.
+    expect(onChange).toHaveBeenCalledWith([b]);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    act(() => root.unmount());
+  });
+
   it('fetches no attempts for an entrypoint panel, which has no attempt filter', async () => {
     // Attempts carry no client model, so an entrypoint node gets failure counts
     // but no attempt counters (see the stats graph invariants).

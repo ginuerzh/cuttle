@@ -23,7 +23,9 @@ describe('captureScopeOf', () => {
   it('has no scope for entrypoints, edges and unrouted', () => {
     expect(captureScopeOf('entrypoint:e1')).toBeUndefined();
     expect(captureScopeOf('unrouted')).toBeUndefined();
-    expect(captureScopeOf('route:r1|node:n1')).toEqual({ kind: 'route', id: 'r1|node:n1' });
+    expect(captureScopeOf('route:r1|node:n1')).toBeUndefined();
+    expect(captureScopeOf('node:n1|provider:p1')).toBeUndefined();
+    expect(captureScopeOf('route:r1->node:n1')).toBeUndefined();
     expect(captureScopeOf('entrypoint:e1->route:r1')).toBeUndefined();
   });
 });

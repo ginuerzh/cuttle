@@ -360,25 +360,35 @@ export function NodePanel({
   rangeMs: number;
   dead?: boolean;
   deadRoutes?: readonly string[];
-  /** Active capture rules from the overview; the panel loads its own when absent. */
+  /** Active capture rules from the overview; the panel loads its own until the overview has been seeded. */
   captureRules?: CaptureRule[];
   onCaptureRulesChange?: (rules: CaptureRule[]) => void;
 }) {
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [detail, setDetail] = useState<RequestRow | null>(null);
   const [localRules, setLocalRules] = useState<CaptureRule[]>([]);
+  const [loadedFor, setLoadedFor] = useState<string>();
   const [captureBusy, setCaptureBusy] = useState(false);
   const scope = captureScopeOf(id);
-  const rules = captureRules ?? localRules;
+  // Once the panel has loaded for this id, its own (or toggle-refreshed) list
+  // is authoritative: a passed list may be the overview's unloaded `[]`, which
+  // must not shadow the server's rules and read the switch off wrongly.
+  const rules = loadedFor === id ? localRules : (captureRules ?? localRules);
 
   // The toggle reads the server's rule list for the selected entity; a rule
-  // that expired on its own flips back off the next time the panel loads.
+  // that expired on its own flips back off the next time the panel loads. The
+  // loaded rules are also reported back so the overview badges follow.
   useEffect(() => {
     if (!scope) return;
     let active = true;
+    setLocalRules([]);
+    setLoadedFor(undefined);
     void listCaptureRules()
       .then((next) => {
-        if (active) setLocalRules(next);
+        if (!active) return;
+        setLocalRules(next);
+        setLoadedFor(id);
+        onCaptureRulesChange?.(next);
       })
       .catch(() => undefined);
     return () => {
@@ -410,22 +420,36 @@ export function NodePanel({
   const toggleCapture = async (on: boolean) => {
     if (!scope) return;
     setCaptureBusy(true);
+    let failure: unknown;
     try {
       if (on) {
         await createCaptureRule({ [scope.kind]: scope.id, reason: 'panel:quick', limit: 200, ttlSeconds: 300 });
         message.success(translate('捕获已开启'));
       } else {
-        for (const rule of exactScopeRules(rules, scope.kind, scope.id)) {
-          await deleteCaptureRule(rule.id);
-        }
+        // Delete every exact rule before giving up: a rule that expired between
+        // the panel load and this click must not wedge the already-deleted ids
+        // in a stale list and block the remaining deletes on retry.
+        const settled = await Promise.allSettled(
+          exactScopeRules(rules, scope.kind, scope.id).map((rule) => deleteCaptureRule(rule.id)),
+        );
+        const failed = settled.find((r) => r.status === 'rejected');
+        if (failed?.status === 'rejected') failure = failed.reason;
       }
+    } catch (err) {
+      failure = err;
+    }
+    try {
       const next = await listCaptureRules();
       setLocalRules(next);
+      setLoadedFor(id);
       onCaptureRulesChange?.(next);
     } catch (err) {
-      message.error(err instanceof Error ? err.message : String(err));
+      failure ??= err;
     } finally {
       setCaptureBusy(false);
+    }
+    if (failure !== undefined) {
+      message.error(failure instanceof Error ? failure.message : String(failure));
     }
   };
 
@@ -716,7 +740,9 @@ export default function App() {
   const [sessionKey, setSessionKey] = useState(0);
   const [routeHealth, setRouteHealth] = useState<RouteHealth[]>([]);
   const [entrypointHealth, setEntrypointHealth] = useState<EntrypointHealth[]>([]);
-  const [captureRules, setCaptureRules] = useState<CaptureRule[]>([]);
+  // Undefined until the first seeded load: an empty list would shadow the
+  // panel's own load in the monitor path and show the switch off wrongly.
+  const [captureRules, setCaptureRules] = useState<CaptureRule[] | undefined>(undefined);
   const [captureScopes, setCaptureScopes] = useState<CaptureScope[]>([]);
   const capturedEntities = useMemo(() => capturingEntities(captureScopes), [captureScopes]);
   const rangeMs = RANGES.find((item) => item.value === range)?.ms ?? 60 * 60_000;
@@ -793,7 +819,7 @@ export default function App() {
     setConfig(null);
     setMetrics(null);
     setCaptureScopes([]);
-    setCaptureRules([]);
+    setCaptureRules(undefined);
     setAuthFailures(null);
     setSince('');
     setUpdatedAt('');
@@ -841,7 +867,7 @@ export default function App() {
     setSession('no');
     setMetrics(null);
     setCaptureScopes([]);
-    setCaptureRules([]);
+    setCaptureRules(undefined);
     setAuthFailures(null);
     setSince('');
     setUpdatedAt('');
