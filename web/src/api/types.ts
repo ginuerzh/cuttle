@@ -269,17 +269,80 @@ export interface NodeMetrics {
   outputTokensPerSecond: number;
 }
 
+export type SessionChartMetric = 'traffic' | 'tokens' | 'latency' | 'quality';
+
+export interface TimeRange {
+  from: Date;
+  to: Date;
+}
+
+export type BreakdownDimension =
+  | 'node'
+  | 'provider'
+  | 'route'
+  | 'client_model'
+  | 'gateway_key'
+  | 'finish_reason'
+  | 'error_class';
+
 /** One bucket of GET /api/stats/series; `bucket` is the bucket start. */
 export interface SeriesPoint {
   bucket: string;
   requests: number;
   errors: number;
+  retriedRequests?: number;
+  truncated?: number;
+  earlyFinish?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+  ttftP50Ms?: number;
+  ttftP95Ms?: number;
+  tps?: number;
 }
 
 /** GET /api/stats/series: `bucket` is the width (a Go duration string). */
 export interface SeriesResponse {
   bucket: string;
   points: SeriesPoint[];
+}
+
+export interface WindowKPI {
+  requests: number;
+  errors: number;
+  errorRate: number;
+  retriedRequests: number;
+  totalAttempts: number;
+  truncated: number;
+  earlyFinish: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheHitRate: number;
+  ttftP50Ms?: number;
+  ttftP95Ms?: number;
+  tps?: number;
+}
+
+export interface BreakdownItem {
+  key: string;
+  label?: string;
+  requests: number;
+  errors: number;
+  retriedRequests: number;
+  truncated: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  avgTtftMs?: number;
+}
+
+export interface BreakdownResponse {
+  groupBy: BreakdownDimension;
+  kpi: WindowKPI;
+  previous?: WindowKPI;
+  items: BreakdownItem[];
+  others?: BreakdownItem;
 }
 
 export interface EdgeMetrics {

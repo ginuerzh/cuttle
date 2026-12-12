@@ -1,4 +1,4 @@
-import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, SeriesResponse, SubagentHealthRow, TopologyPosition } from './types';
+import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, SeriesResponse, SessionChartMetric, SubagentHealthRow, TopologyPosition } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -209,15 +209,14 @@ export interface RequestQuery {
   errorClass?: string;
   /** '' means either class; '1' and '0' select one. */
   subagent?: string;
+  finish?: string;
+  /** '' means either; '1' and '0' select one. */
+  truncated?: string;
+  early?: boolean;
   limit?: number;
 }
 
-export function getRequests(q: RequestQuery): Promise<RequestRow[]> {
-  const params = new URLSearchParams({
-    from: q.from.toISOString(),
-    to: q.to.toISOString(),
-    limit: String(q.limit ?? 100),
-  });
+function appendRequestFilters(params: URLSearchParams, q: Omit<RequestQuery, 'limit'>): void {
   if (q.provider) params.set('provider', q.provider);
   if (q.route) params.set('route', q.route);
   if (q.node) params.set('node', q.node);
@@ -228,6 +227,18 @@ export function getRequests(q: RequestQuery): Promise<RequestRow[]> {
   if (q.capturedOnly) params.set('captured', '1');
   if (q.errorClass) params.set('errorClass', q.errorClass);
   if (q.subagent) params.set('subagent', q.subagent);
+  if (q.finish) params.set('finish', q.finish);
+  if (q.truncated) params.set('truncated', q.truncated);
+  if (q.early) params.set('early', '1');
+}
+
+export function getRequests(q: RequestQuery): Promise<RequestRow[]> {
+  const params = new URLSearchParams({
+    from: q.from.toISOString(),
+    to: q.to.toISOString(),
+    limit: String(q.limit ?? 100),
+  });
+  appendRequestFilters(params, q);
   return request<RequestRow[] | null>('GET', `/api/requests?${params.toString()}`).then((rows) => rows ?? []);
 }
 
@@ -263,6 +274,7 @@ export function getAttempts(q: AttemptQuery): Promise<AttemptRow[]> {
 export interface SeriesQuery extends Omit<RequestQuery, 'limit'> {
   /** Bucket width in milliseconds; the server clamps it to [1s, 24h]. */
   bucket: number;
+  metric?: SessionChartMetric;
 }
 
 export function getSeries(q: SeriesQuery): Promise<SeriesResponse> {
@@ -271,17 +283,27 @@ export function getSeries(q: SeriesQuery): Promise<SeriesResponse> {
     to: q.to.toISOString(),
     bucket: `${Math.max(1000, Math.round(q.bucket))}ms`,
   });
-  if (q.provider) params.set('provider', q.provider);
-  if (q.route) params.set('route', q.route);
-  if (q.node) params.set('node', q.node);
-  if (q.entrypoint) params.set('entrypoint', q.entrypoint);
-  if (q.clientModel) params.set('clientModel', q.clientModel);
-  if (q.gatewayKey) params.set('key', q.gatewayKey);
-  if (q.errorsOnly) params.set('errors', '1');
-  if (q.capturedOnly) params.set('captured', '1');
-  if (q.errorClass) params.set('errorClass', q.errorClass);
-  if (q.subagent) params.set('subagent', q.subagent);
+  if (q.metric) params.set('metric', q.metric);
+  appendRequestFilters(params, q);
   return request<SeriesResponse>('GET', `/api/stats/series?${params.toString()}`);
+}
+
+export interface BreakdownQuery extends Omit<RequestQuery, 'limit'> {
+  groupBy: BreakdownDimension;
+  limit?: number;
+  compare?: boolean;
+}
+
+export function getBreakdown(q: BreakdownQuery): Promise<BreakdownResponse> {
+  const params = new URLSearchParams({
+    from: q.from.toISOString(),
+    to: q.to.toISOString(),
+    groupBy: q.groupBy,
+  });
+  if (q.limit != null) params.set('limit', String(q.limit));
+  if (q.compare) params.set('compare', '1');
+  appendRequestFilters(params, q);
+  return request<BreakdownResponse>('GET', `/api/stats/breakdown?${params.toString()}`);
 }
 
 export function getErrorSummary(q: { from: Date; to: Date }): Promise<ErrorSummary> {
