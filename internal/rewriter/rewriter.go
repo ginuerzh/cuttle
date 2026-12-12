@@ -11,8 +11,10 @@ import (
 
 	"github.com/go-gost/core/logger"
 	corerewriter "github.com/go-gost/core/rewriter"
+	xctx "github.com/go-gost/x/ctx"
 	xlogger "github.com/go-gost/x/logger"
 
+	"github.com/ginuerzh/cuttle/internal/agent"
 	"github.com/ginuerzh/cuttle/internal/capture"
 	"github.com/ginuerzh/cuttle/internal/effort"
 
@@ -27,6 +29,9 @@ type Sink interface {
 	AddUpstreamError(sid, message, typ string)
 	AddStreamState(sid, finishReason string, sawDone bool)
 	MarkFirstResponse(sid string, at time.Time)
+	AddConversationTitle(sid, title string)
+	HasConversationTitle(sid string) bool
+	IsConversationTitled(conversationID string) bool
 }
 
 // Options configures one route-scoped body rewriter.
@@ -47,6 +52,8 @@ type Options struct {
 	// target model is served only through the Responses API, whose shim rejects
 	// it. It never affects response bodies or count_tokens requests.
 	DropStopSequences bool
+	// ConversationTitle enables redacted first-turn user title extraction.
+	ConversationTitle bool
 	Sink              Sink
 	Capture           *capture.Manager
 	Logger            logger.Logger
@@ -92,6 +99,14 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 	}
 	if meta.Direction == "request" && r.opts.Protocol == "anthropic" && r.opts.TargetModel != "" && isCountTokensURI(meta.URI) {
 		b = replaceModelField(b, r.opts.TargetModel)
+	}
+	convID := agent.ConversationIDFromClientID(string(xctx.ClientIDFromContext(ctx)))
+	if isRequest && r.opts.ConversationTitle && r.opts.Sink != nil && !isCountTokensURI(meta.URI) &&
+		!r.opts.Sink.HasConversationTitle(meta.SID) &&
+		(convID == "" || !r.opts.Sink.IsConversationTitled(convID)) {
+		if title := extractConversationTitle(meta.URI, original); title != "" {
+			r.opts.Sink.AddConversationTitle(meta.SID, title)
+		}
 	}
 	if isRequest && !isCountTokensURI(meta.URI) {
 		b = r.clampRequestEffort(meta, b, ceiling, clientEffort)

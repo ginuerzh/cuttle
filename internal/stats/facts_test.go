@@ -48,3 +48,28 @@ func TestMarkFirstResponseKeepsFirstTimestamp(t *testing.T) {
 		t.Fatalf("first response = %v, want %v", fact.FirstResponseAt, first)
 	}
 }
+
+func TestFactsConversationTitle(t *testing.T) {
+	f := NewFacts()
+	if f.HasConversationTitle("s1") {
+		t.Fatal("expected false before AddConversationTitle")
+	}
+	f.AddConversationTitle("s1", "Initial title")
+	if !f.HasConversationTitle("s1") {
+		t.Fatal("expected true after AddConversationTitle")
+	}
+	// Idempotent on retry: second non-empty title must not overwrite.
+	f.AddConversationTitle("s1", "Retry title")
+	fact, ok := f.Take("s1")
+	if !ok || fact.ConversationTitle != "Initial title" {
+		t.Fatalf("Take = (%+v, %v), want Initial title", fact, ok)
+	}
+
+	if f.IsConversationTitled("conv-1") {
+		t.Fatal("expected false before MarkConversationTitled")
+	}
+	f.MarkConversationTitled("conv-1")
+	if !f.IsConversationTitled("conv-1") {
+		t.Fatal("expected true after MarkConversationTitled")
+	}
+}

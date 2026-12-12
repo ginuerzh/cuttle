@@ -1291,3 +1291,75 @@ func TestStoreSubagentColumnsAddedToExistingDatabase(t *testing.T) {
 		t.Fatalf("old row = %+v, want zero subagent fields", row)
 	}
 }
+
+func TestStoreConversationPersistenceAndCleanup(t *testing.T) {
+	st, _ := openStoreAt(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+
+	// Empty turn 1 title gets filled by turn 2; turn 3 does not overwrite; subagent never writes title.
+	if err := st.Insert(ctx, Request{
+		ID: "r1", SID: "s1", TS: base, Provider: "p1", Model: "m1",
+		ConversationID: "conv-a", AgentID: "", ConversationTitle: "",
+		Status: 200,
+	}); err != nil {
+		t.Fatalf("Insert r1: %v", err)
+	}
+	if err := st.Insert(ctx, Request{
+		ID: "r2", SID: "s2", TS: base.Add(time.Minute), Provider: "p1", Model: "m1",
+		ConversationID: "conv-a", AgentID: "ag-1", Subagent: true, ConversationTitle: "Subagent should not write",
+		Status: 200,
+	}); err != nil {
+		t.Fatalf("Insert r2: %v", err)
+	}
+	if err := st.Insert(ctx, Request{
+		ID: "r3", SID: "s3", TS: base.Add(2 * time.Minute), Provider: "p1", Model: "m1",
+		ConversationID: "conv-a", ConversationTitle: "Real first main title",
+		Status: 200,
+	}); err != nil {
+		t.Fatalf("Insert r3: %v", err)
+	}
+	if err := st.Insert(ctx, Request{
+		ID: "r4", SID: "s4", TS: base.Add(3 * time.Minute), Provider: "p1", Model: "m1",
+		ConversationID: "conv-a", ConversationTitle: "Later turn must not overwrite",
+		Status: 200,
+	}); err != nil {
+		t.Fatalf("Insert r4: %v", err)
+	}
+	// Second older conversation to test Cleanup.
+	if err := st.Insert(ctx, Request{
+		ID: "r-old", SID: "s-old", TS: base.Add(-48 * time.Hour), Provider: "p1", Model: "m1",
+		ConversationID: "conv-old", ConversationTitle: "Expired conversation",
+		Status: 200,
+	}); err != nil {
+		t.Fatalf("Insert r-old: %v", err)
+	}
+
+	got, err := st.Get(ctx, "r2")
+	if err != nil || got == nil {
+		t.Fatalf("Get r2: %v, %v", got, err)
+	}
+	if got.ConversationID != "conv-a" || got.AgentID != "ag-1" || got.ConversationTitle != "Real first main title" {
+		t.Fatalf("Get r2 = (%q, %q, %q), want (conv-a, ag-1, Real first main title)", got.ConversationID, got.AgentID, got.ConversationTitle)
+	}
+
+	rows, err := st.Query(ctx, Filter{ConversationID: "conv-a"})
+	if err != nil {
+		t.Fatalf("Query by ConversationID: %v", err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("Query len = %d, want 4", len(rows))
+	}
+
+	// Cleanup deletes expired conv-old while preserving active conv-a.
+	if err := st.Cleanup(ctx, base.Add(-24*time.Hour), base.Add(-24*time.Hour), base.Add(-24*time.Hour)); err != nil {
+		t.Fatalf("Cleanup: %v", err)
+	}
+	var remaining int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversations`).Scan(&remaining); err != nil {
+		t.Fatalf("count conversations: %v", err)
+	}
+	if remaining != 1 {
+		t.Fatalf("remaining conversations = %d, want 1", remaining)
+	}
+}

@@ -1126,3 +1126,44 @@ func TestRecordHeaderSnapshotByMode(t *testing.T) {
 		}
 	})
 }
+
+func TestRecorderConversationIdentityAndTitle(t *testing.T) {
+	st, _ := openStoreAt(t)
+	facts := NewFacts()
+	rec := NewRecorder(st, facts, nil, nil)
+	ctx := context.Background()
+
+	facts.AddConversationTitle("sid-main", "Fix gateway timeout")
+	payloadMain := `{"sid":"sid-main","time":"2026-12-12T10:00:00Z","node":"rt/p1/n1","http":{"statusCode":200,"originalRequest":{"header":{"X-Claude-Code-Session-Id":["raw-sess-1"]}},"request":{"header":{}},"response":{"header":{}}}}`
+	if err := rec.Record(ctx, []byte(payloadMain)); err != nil {
+		t.Fatalf("Record main: %v", err)
+	}
+
+	facts.AddConversationTitle("sid-sub", "Subagent prompt should drop")
+	payloadSub := `{"sid":"sid-sub","time":"2026-12-12T10:01:00Z","node":"rt/p1/n1","http":{"statusCode":200,"originalRequest":{"header":{"X-Claude-Code-Session-Id":["raw-sess-2"],"X-Claude-Code-Agent-Id":["raw-agent-9"],"X-Claude-Code-Subagent":["true"]}},"request":{"header":{}},"response":{"header":{}}}}`
+	if err := rec.Record(ctx, []byte(payloadSub)); err != nil {
+		t.Fatalf("Record sub: %v", err)
+	}
+
+	mainRow, err := st.Get(ctx, "sid-main")
+	if err != nil || mainRow == nil {
+		t.Fatalf("Get main: %v, %v", mainRow, err)
+	}
+	if len(mainRow.ConversationID) != 64 || mainRow.AgentID != "" || mainRow.ConversationTitle != "Fix gateway timeout" {
+		t.Fatalf("mainRow = (%q, %q, %q)", mainRow.ConversationID, mainRow.AgentID, mainRow.ConversationTitle)
+	}
+	if !facts.IsConversationTitled(mainRow.ConversationID) {
+		t.Fatal("expected main conversation to be marked titled in Facts")
+	}
+
+	subRow, err := st.Get(ctx, "sid-sub")
+	if err != nil || subRow == nil {
+		t.Fatalf("Get sub: %v, %v", subRow, err)
+	}
+	if len(subRow.ConversationID) != 64 || len(subRow.AgentID) != 64 {
+		t.Fatalf("subRow IDs = (%q, %q), want 64-char hashes", subRow.ConversationID, subRow.AgentID)
+	}
+	if subRow.ConversationTitle != "" {
+		t.Fatalf("subagent title = %q, want empty", subRow.ConversationTitle)
+	}
+}

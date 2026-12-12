@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CopyOutlined } from '@ant-design/icons';
-import { Collapse, Descriptions, Drawer, Segmented, Space, Table, Tag, Tree, Typography, message } from 'antd';
+import { Button, Collapse, Descriptions, Drawer, Segmented, Space, Table, Tag, Tree, Typography, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { getRequest } from '../api/client';
 import type { RequestRow } from '../api/types';
 import { isTruncated } from '../capture';
+import { shortConversationId } from '../charts/conversationCurve';
 import { formatCount } from '../format';
 import { initialExpandedKeys, lookupPathValue, parsePreview, STRING_PREVIEW_LENGTH, toTreeData } from '../jsonTree';
 import { translate as t } from '../i18n';
@@ -221,7 +222,7 @@ const headerCount = (a?: Record<string, string>, b?: Record<string, string>) =>
   new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]).size;
 
 /** One request's full detail; shared by the Sessions page and the monitor panel. */
-export function RequestDetail({ request }: { request: RequestRow }) {
+export function RequestDetail({ request, onFocusConversation }: { request: RequestRow; onFocusConversation?: (conversationId: string) => void }) {
   const cap = request.capture;
   const requestCount = headerCount(cap?.requestHeaders, cap?.requestHeadersForwarded);
   const responseCount = headerCount(cap?.responseHeadersOriginal, cap?.responseHeaders);
@@ -279,6 +280,26 @@ export function RequestDetail({ request }: { request: RequestRow }) {
           </Space>
         </Descriptions.Item>
         <Descriptions.Item label="sid">{request.sid}</Descriptions.Item>
+        {request.conversationId ? (
+          <Descriptions.Item label={t('所属对话')}>
+            <Space wrap size={6}>
+              {request.conversationTitle ? (
+                <Typography.Text strong>{request.conversationTitle}</Typography.Text>
+              ) : null}
+              <Typography.Text code>{shortConversationId(request.conversationId)}</Typography.Text>
+              {onFocusConversation ? (
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ paddingInline: 0 }}
+                  onClick={() => onFocusConversation(request.conversationId!)}
+                >
+                  {t('查看整段对话')}
+                </Button>
+              ) : null}
+            </Space>
+          </Descriptions.Item>
+        ) : null}
         <Descriptions.Item label={t('时间')}>{formatDateTime(request.ts)}</Descriptions.Item>
         <Descriptions.Item label="route">{request.routeName || request.route || '—'}</Descriptions.Item>
         <Descriptions.Item label={t('请求密钥')}>
@@ -416,9 +437,11 @@ export function RequestDetail({ request }: { request: RequestRow }) {
 export function RequestDetailDrawer({
   request,
   onClose,
+  onFocusConversation,
 }: {
   request: RequestRow | null;
   onClose: () => void;
+  onFocusConversation?: (conversationId: string) => void;
 }) {
   const isMobile = useIsMobile();
   const [detail, setDetail] = useState<RequestRow | null>(request);
@@ -447,7 +470,7 @@ export function RequestDetailDrawer({
       onClose={onClose}
       destroyOnClose
     >
-      {detail ? <RequestDetail request={detail} /> : null}
+      {detail ? <RequestDetail request={detail} onFocusConversation={onFocusConversation} /> : null}
     </Drawer>
   );
 }

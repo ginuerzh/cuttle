@@ -22,6 +22,8 @@ type sinkStub struct {
 	done              bool
 	marked            int
 	markedAt          time.Time
+	title             string
+	titled            map[string]struct{}
 }
 
 func (s *sinkStub) Add(_, _, _ string, res engine.Result)               { s.effort = res.Effort }
@@ -40,6 +42,21 @@ func (s *sinkStub) MarkFirstResponse(sid string, at time.Time) {
 		s.markedAt = at
 	}
 	s.marked++
+}
+
+func (s *sinkStub) AddConversationTitle(_, title string) {
+	if s.title == "" {
+		s.title = title
+	}
+}
+
+func (s *sinkStub) HasConversationTitle(string) bool {
+	return s.title != ""
+}
+
+func (s *sinkStub) IsConversationTitled(convID string) bool {
+	_, ok := s.titled[convID]
+	return ok
 }
 
 func TestRewriteReportsStreamState(t *testing.T) {

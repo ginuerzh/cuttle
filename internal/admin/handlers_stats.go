@@ -44,8 +44,9 @@ func (s *Server) requestFilter(r *http.Request) (f stats.Filter, ok bool) {
 		GatewayKey:  q.Get("key"),
 		OnlyErrors:  q.Get("errors") == "1",
 		Captured:    q.Get("captured") == "1",
-		ErrorClass:  q.Get("errorClass"),
-		Limit:       atoi(q.Get("limit")),
+		ErrorClass:     q.Get("errorClass"),
+		ConversationID: q.Get("conversation"),
+		Limit:          atoi(q.Get("limit")),
 		Offset:      atoi(q.Get("offset")),
 	}
 	// The subagent filter is tri-state: absent means either, "1" and "0" select
@@ -295,6 +296,88 @@ func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleConversations(w http.ResponseWriter, r *http.Request) {
+	if s.stats == nil {
+		writeError(w, http.StatusServiceUnavailable, "stats disabled")
+		return
+	}
+	if msg := validateRequestFilters(r); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	sort := r.URL.Query().Get("sort")
+	if !stats.ValidConversationSort(sort) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid sort %q", sort))
+		return
+	}
+	f, ok := s.requestFilter(r)
+	if !ok {
+		writeJSON(w, http.StatusOK, stats.ConversationListResult{
+			Conversations: []stats.ConversationSummary{},
+		})
+		return
+	}
+	res, err := s.stats.Conversations(r.Context(), f, stats.ConversationListOptions{
+		Sort:   sort,
+		Limit:  f.Limit,
+		Offset: f.Offset,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(res.Conversations) > 0 {
+		labels := s.newLabelSet(r.Context())
+		for i := range res.Conversations {
+			if node := res.Conversations[i].LastNode; node != "" {
+				res.Conversations[i].LastNodeName = labels.node(node)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleConversationDetail(w http.ResponseWriter, r *http.Request) {
+	if s.stats == nil {
+		writeError(w, http.StatusServiceUnavailable, "stats disabled")
+		return
+	}
+	var windowFrom, windowTo time.Time
+	q := r.URL.Query()
+	if v := q.Get("from"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			windowFrom = t
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			windowTo = t
+		}
+	}
+	detail, err := s.stats.ConversationDetail(r.Context(), r.PathValue("id"), windowFrom, windowTo)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if detail == nil {
+		writeError(w, http.StatusNotFound, "conversation not found")
+		return
+	}
+	labels := s.newLabelSet(r.Context())
+	if detail.LastNode != "" {
+		detail.LastNodeName = labels.node(detail.LastNode)
+	}
+	for i := range detail.TurnsList {
+		if detail.TurnsList[i].Node != "" {
+			detail.TurnsList[i].NodeName = labels.node(detail.TurnsList[i].Node)
+		}
+		if detail.TurnsList[i].Provider != "" {
+			detail.TurnsList[i].ProviderName = labels.provider(detail.TurnsList[i].Provider)
+		}
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 // nonNilPoints keeps the payload an array, never null.

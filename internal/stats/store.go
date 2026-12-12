@@ -58,8 +58,11 @@ type Request struct {
 	// Subagent and SubagentSource classify the caller: whether the request
 	// carried a subagent marker and which client's marker matched. They stay
 	// out of JSON so only the request detail can surface them.
-	Subagent       bool             `json:"-"`
-	SubagentSource string           `json:"-"`
+	Subagent          bool             `json:"-"`
+	SubagentSource    string           `json:"-"`
+	ConversationID    string           `json:"conversationId,omitempty"`
+	AgentID           string           `json:"agentId,omitempty"`
+	ConversationTitle string           `json:"conversationTitle,omitempty"`
 	FinishReason   string           `json:"finishReason,omitempty"`
 	BytesIn        uint64           `json:"bytesIn"`
 	BytesOut       uint64           `json:"bytesOut"`
@@ -99,6 +102,7 @@ type Filter struct {
 	Route               string
 	Node                string
 	GatewayKey          string
+	ConversationID      string
 	Status              int
 	OnlyErrors          bool
 	Captured            bool
@@ -343,6 +347,13 @@ func (s *Store) migrate(fresh bool) error {
 			name TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (kind, id)
 		)`,
+		`CREATE TABLE IF NOT EXISTS conversations (
+			conversation_id TEXT PRIMARY KEY,
+			title TEXT NOT NULL DEFAULT '',
+			first_ts INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
@@ -374,10 +385,15 @@ func (s *Store) migrate(fresh bool) error {
 		"retries":          "INTEGER NOT NULL DEFAULT 0",
 		"subagent":         "INTEGER NOT NULL DEFAULT 0",
 		"subagent_source":  "TEXT NOT NULL DEFAULT ''",
+		"conversation_id":  "TEXT NOT NULL DEFAULT ''",
+		"agent_id":         "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_gateway_key_ts ON requests(gateway_key, ts)`); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_conversation_ts ON requests(conversation_id, ts)`); err != nil {
 		return err
 	}
 	if err := s.ensureColumns("request_captures", map[string]string{
@@ -998,17 +1014,33 @@ func (s *Store) Insert(ctx context.Context, r Request) error {
 		 effort, status, error, error_class, duration_ms, ttft_ms,
 		 input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		 uri, method, client_ip, user_agent, upstream, client_status,
-		 finish_reason, saw_done, truncated, retries, subagent, subagent_source)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, seq, r.SID, r.TS.UnixMilli(), r.Model, r.ClientModel, r.Provider, r.Route, r.Node, r.GatewayKey,
 		r.Protocol, r.InboundProtocol, r.ErrorStage, r.ErrorDirection, r.SSEPhase, r.EventIndex,
 		r.Effort, r.Status, r.Error, r.ErrorClass, r.DurationMS, r.TTFTMS,
 		r.InputTokens, r.OutputTokens, r.CachedTokens, boolInt(r.Stream), int64(r.BytesIn), int64(r.BytesOut),
 		r.URI, r.Method, r.ClientIP, r.UserAgent, r.Upstream, r.ClientStatus,
 		r.FinishReason, boolInt(r.SawDone), boolInt(r.Truncated), r.Retries,
-		boolInt(r.Subagent), r.SubagentSource)
+		boolInt(r.Subagent), r.SubagentSource, r.ConversationID, r.AgentID)
 	if err != nil {
 		return err
+	}
+	if r.ConversationID != "" {
+		title := ""
+		if !r.Subagent {
+			title = r.ConversationTitle
+		}
+		tsMS := r.TS.UnixMilli()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations (conversation_id, title, first_ts, updated_at)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(conversation_id) DO UPDATE SET
+				title = CASE WHEN conversations.title = '' AND excluded.title != '' THEN excluded.title ELSE conversations.title END,
+				first_ts = MIN(conversations.first_ts, excluded.first_ts),
+				updated_at = MAX(conversations.updated_at, excluded.updated_at)`,
+			r.ConversationID, title, tsMS, tsMS); err != nil {
+			return err
+		}
 	}
 	if err := insertAttempts(ctx, tx, r, seq); err != nil {
 		return err
@@ -1114,7 +1146,7 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Request, error) {
 		effort, status, error, error_class,
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
-		finish_reason, saw_done, truncated, retries, subagent, subagent_source,
+		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests` + where + ` ORDER BY ts DESC LIMIT ? OFFSET ?`
@@ -1135,7 +1167,7 @@ func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
 		effort, status, error, error_class,
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
-		finish_reason, saw_done, truncated, retries, subagent, subagent_source,
+		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests WHERE request_id = ?`
@@ -1159,6 +1191,12 @@ func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
 	}
 	row.Capture = c
 	row.HasCapture = c != nil
+	if row.ConversationID != "" {
+		var title string
+		if err := s.db.QueryRowContext(ctx, `SELECT title FROM conversations WHERE conversation_id = ?`, row.ConversationID).Scan(&title); err == nil {
+			row.ConversationTitle = title
+		}
+	}
 	return row, nil
 }
 
@@ -1296,7 +1334,7 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 			&r.Effort, &r.Status, &r.Error, &r.ErrorClass, &r.DurationMS, &r.TTFTMS, &r.InputTokens, &r.OutputTokens, &r.CachedTokens,
 			&stream, &bytesIn, &bytesOut,
 			&r.URI, &r.Method, &r.ClientIP, &r.UserAgent, &r.Upstream, &r.ClientStatus,
-			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &hasCapture, &hasBodyCapture); err != nil {
+			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &r.ConversationID, &r.AgentID, &hasCapture, &hasBodyCapture); err != nil {
 			return nil, err
 		}
 		r.TS = time.UnixMilli(ts).UTC()
@@ -1402,6 +1440,10 @@ func (s *Store) Cleanup(ctx context.Context, requestsBefore, rollupsBefore, capt
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM request_attempts WHERE ts < ?`,
+		requestsBefore.UnixMilli()); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM conversations WHERE updated_at < ?`,
 		requestsBefore.UnixMilli()); err != nil {
 		return err
 	}
@@ -1514,6 +1556,10 @@ func (f Filter) where() (string, []any) {
 	if f.GatewayKey != "" {
 		conds = append(conds, "gateway_key = ?")
 		args = append(args, f.GatewayKey)
+	}
+	if f.ConversationID != "" {
+		conds = append(conds, "conversation_id = ?")
+		args = append(args, f.ConversationID)
 	}
 	if f.OnlyErrors {
 		conds = append(conds, "(status >= 400 OR error != '')")

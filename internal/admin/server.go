@@ -196,6 +196,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/stats/summary", s.handleSummary)
 	api.HandleFunc("GET /api/stats/series", s.handleSeries)
 	api.HandleFunc("GET /api/stats/breakdown", s.handleBreakdown)
+	api.HandleFunc("GET /api/stats/conversations", s.handleConversations)
+	api.HandleFunc("GET /api/stats/conversations/{id}", s.handleConversationDetail)
 	api.HandleFunc("PUT /api/stats/capture", s.handlePutStatsCapture)
 	api.HandleFunc("GET /api/stats/errors", s.handleErrorSummary)
 	api.HandleFunc("GET /api/alerts", s.handleAlerts)

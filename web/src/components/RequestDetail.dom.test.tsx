@@ -186,3 +186,47 @@ describe('RequestDetail preview toggle', () => {
     });
   });
 });
+
+describe('RequestDetail conversation link', () => {
+  it('shows conversationTitle, truncated id, and fires onFocusConversation when clicked; omits when absent', async () => {
+    const convId = 'abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234569999';
+    const onFocus = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    await act(async () => {
+      root.render(
+        <RequestDetail
+          request={{
+            ...row('r-conv', '{"model":"m1"}'),
+            conversationId: convId,
+            conversationTitle: 'Implement Phase 2 context curve',
+          }}
+          onFocusConversation={onFocus}
+        />,
+      );
+    });
+
+    expect(host.textContent).toContain('Implement Phase 2 context curve');
+    expect(host.textContent).toContain('abcdef…9999');
+    const btn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('查看整段对话'),
+    );
+    expect(btn).toBeTruthy();
+    await act(async () => {
+      btn?.click();
+    });
+    expect(onFocus).toHaveBeenCalledWith(convId);
+
+    // Without conversationId, the conversation row and button are omitted.
+    await act(async () => {
+      root.render(<RequestDetail request={row('r-plain', '{"model":"m1"}')} onFocusConversation={onFocus} />);
+    });
+    expect(host.textContent).not.toContain('查看整段对话');
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

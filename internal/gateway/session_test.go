@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"net/http"
+
+	"github.com/ginuerzh/cuttle/internal/agent"
 	"strings"
 	"testing"
 )
@@ -19,7 +21,7 @@ func TestClientIDFromRequest(t *testing.T) {
 		t.Fatalf("no session header = %q, want empty", got)
 	}
 
-	for _, name := range sessionHeaders {
+	for _, name := range agent.SessionHeaders {
 		got := clientIDFor(map[string]string{name: "session-value"})
 		if got == "" {
 			t.Fatalf("header %q produced no client ID", name)

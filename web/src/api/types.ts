@@ -529,6 +529,12 @@ export interface RequestRow {
   subagent?: boolean;
   /** Which client's subagent marker matched: claude_code, opencode or codex. */
   subagentSource?: string;
+  /** Hashed multi-turn conversation id, empty when the client sent no session header. */
+  conversationId?: string;
+  /** Hashed agent/subagent id when present. */
+  agentId?: string;
+  /** Redacted first-turn title of the conversation, populated on detail responses. */
+  conversationTitle?: string;
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
@@ -704,4 +710,67 @@ export interface SubagentHealthRow {
   marked: number;
   markedPct: number;
   status: 'ok' | 'absent' | 'regressed';
+}
+
+export type ConversationSort = 'last_ts' | 'input_tokens' | 'turns' | 'errors';
+
+export interface ConversationSummary {
+  conversationId: string;
+  title?: string;
+  firstTs: string;
+  lastTs: string;
+  turns: number;
+  mainTurns: number;
+  subagentTurns: number;
+  errors: number;
+  retries: number;
+  truncated: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheHitRate: number;
+  peakInput: number;
+  distinctNodes: number;
+  compactions: number;
+  client?: string;
+  clientModel?: string;
+  lastNode?: string;
+  lastNodeName?: string;
+}
+
+export interface ConversationListResult {
+  conversations: ConversationSummary[];
+  ungroupedCount: number;
+}
+
+export interface ConversationTurn {
+  turn: number;
+  requestId: string;
+  ts: string;
+  subagent?: boolean;
+  agentId?: string;
+  clientModel?: string;
+  model?: string;
+  node?: string;
+  nodeName?: string;
+  provider?: string;
+  providerName?: string;
+  status: number;
+  error?: string;
+  errorClass?: string;
+  durationMs: number;
+  ttftMs?: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  retries?: number;
+  finishReason?: string;
+  truncated?: boolean;
+  compactionDrop?: boolean;
+  inWindow?: boolean;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  turnsList: ConversationTurn[];
+  truncatedTurns?: boolean;
 }

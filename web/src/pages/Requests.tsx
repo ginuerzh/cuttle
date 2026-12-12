@@ -3,11 +3,13 @@ import {
   Alert as AntAlert,
   Badge,
   Button,
+  Card,
   Checkbox,
   Input,
   InputNumber,
   Modal,
   Popover,
+  Segmented,
   Select,
   Space,
   Tag,
@@ -27,6 +29,8 @@ import {
   deleteCaptureRule,
   getAlerts,
   getBreakdown,
+  getConversationDetail,
+  getConversations,
   getRequests,
   getSeries,
   listCaptureRules,
@@ -39,6 +43,10 @@ import type {
   BreakdownResponse,
   CaptureRule,
   ConfigResponse,
+  ConversationDetail,
+  ConversationSort,
+  ConversationSummary,
+  ConversationTurn,
   GatewayKey,
   RequestRow,
   SeriesResponse,
@@ -46,6 +54,9 @@ import type {
   TimeRange,
 } from '../api/types';
 import { BreakdownPanel } from '../components/BreakdownPanel';
+import { ConversationCurve } from '../components/ConversationCurve';
+import { ConversationList } from '../components/ConversationList';
+import { shortConversationId } from '../charts/conversationCurve';
 import { IconAction } from '../components/IconAction';
 import { KpiStrip } from '../components/KpiStrip';
 import { ListCard } from '../components/ListCard';
@@ -113,6 +124,8 @@ const URL_WHITELIST = [
   'errorClass',
   'groupBy',
   'metric',
+  'view',
+  'conversation',
 ] as const;
 
 function readInitialQuery() {
@@ -134,6 +147,8 @@ function readInitialQuery() {
       errorClass: '',
       groupBy: 'node' as BreakdownDimension,
       metric: 'traffic' as SessionChartMetric,
+      view: 'requests' as 'requests' | 'conversations',
+      conversationId: '',
     };
   }
   const q = new URLSearchParams(window.location.search);
@@ -158,6 +173,49 @@ function readInitialQuery() {
     errorClass: q.get('errorClass') ?? '',
     groupBy: rawGroup && VALID_GROUP_BY.has(rawGroup) ? rawGroup : ('node' as BreakdownDimension),
     metric: rawMetric && VALID_METRICS.has(rawMetric) ? rawMetric : ('traffic' as SessionChartMetric),
+    view: q.get('view') === 'conversations' ? ('conversations' as const) : ('requests' as const),
+    conversationId: q.get('conversation') ?? '',
+  };
+}
+
+function turnToRequestRow(
+  turn: ConversationTurn,
+  conversationId: string,
+  conversationTitle?: string,
+): RequestRow {
+  return {
+    requestId: turn.requestId,
+    sid: turn.requestId,
+    ts: turn.ts,
+    provider: turn.provider || '',
+    providerName: turn.providerName || '',
+    node: turn.node || '',
+    nodeName: turn.nodeName || '',
+    route: '',
+    routeName: '',
+    gatewayKey: '',
+    gatewayKeyName: '',
+    protocol: '',
+    model: turn.model || '',
+    clientModel: turn.clientModel || '',
+    effort: '',
+    status: turn.status,
+    error: turn.error,
+    errorClass: turn.errorClass,
+    durationMs: turn.durationMs,
+    ttftMs: turn.ttftMs,
+    retries: turn.retries,
+    subagent: turn.subagent,
+    conversationId,
+    conversationTitle,
+    inputTokens: turn.inputTokens,
+    outputTokens: turn.outputTokens,
+    cachedTokens: turn.cachedTokens,
+    stream: false,
+    finishReason: turn.finishReason,
+    truncated: turn.truncated,
+    bytesIn: 0,
+    bytesOut: 0,
   };
 }
 
@@ -185,6 +243,18 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
 
   const [groupBy, setGroupBy] = useState<BreakdownDimension>(initial.groupBy);
   const [metric, setMetric] = useState<SessionChartMetric>(initial.metric);
+  const [view, setView] = useState<'requests' | 'conversations'>(initial.view);
+  const [conversationId, setConversationId] = useState(initial.conversationId);
+  const [conversationSort, setConversationSort] = useState<ConversationSort>('last_ts');
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [ungroupedCount, setUngroupedCount] = useState(0);
+  const [convDetail, setConvDetail] = useState<ConversationDetail | null>(null);
+  const [convLoading, setConvLoading] = useState(false);
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const prevConversationIdRef = useRef(conversationId);
+  const loadedConvIdRef = useRef('');
+  const hasOverviewRef = useRef(false);
 
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rows, setRows] = useState<RequestRow[]>([]);
@@ -257,6 +327,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     if (errorClass) params.set('errorClass', errorClass);
     if (groupBy !== 'node') params.set('groupBy', groupBy);
     if (metric !== 'traffic') params.set('metric', metric);
+    if (view === 'conversations') params.set('view', 'conversations');
+    if (conversationId) params.set('conversation', conversationId);
 
     const search = params.toString();
     const nextUrl = `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`;
@@ -281,6 +353,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     errorClass,
     groupBy,
     metric,
+    view,
+    conversationId,
   ]);
 
   const filters = useMemo(
@@ -329,6 +403,10 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       const bucket = bucketFor(to.getTime() - from.getTime());
       setChartWindow({ from: from.getTime(), to: to.getTime(), bucket });
 
+      if (conversationIdRef.current) {
+        return;
+      }
+
       const activeMetric = metricRef.current;
       const activeGroupBy = groupByRef.current;
       lastLoadedGroupByRef.current = activeGroupBy;
@@ -341,6 +419,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         getSeries({ from, to, bucket, metric: activeMetric, ...filters }).catch(() => null),
       ]);
       if (seq !== loadSeqRef.current) return;
+      hasOverviewRef.current = true;
       setRows(list);
       setAlerts(activeAlerts);
       if (bSeq === breakdownSeqRef.current) {
@@ -398,6 +477,77 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       cancelled = true;
     };
   }, [groupBy, chartWindow, filters]);
+
+  useEffect(() => {
+    if (view !== 'conversations' || conversationId || !chartWindow) return;
+    let active = true;
+    setConvLoading(true);
+    void getConversations({
+      from: new Date(chartWindow.from),
+      to: new Date(chartWindow.to),
+      sort: conversationSort,
+      limit: 50,
+      ...filters,
+    })
+      .then((res) => {
+        if (!active) return;
+        setConversations(res.conversations);
+        setUngroupedCount(res.ungroupedCount);
+      })
+      .catch((err) => {
+        if (active) message.error(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setConvLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, conversationId, chartWindow, conversationSort, filters, tick]);
+
+  useEffect(() => {
+    const prev = prevConversationIdRef.current;
+    prevConversationIdRef.current = conversationId;
+    if (prev && !conversationId && !hasOverviewRef.current) {
+      void load();
+    }
+  }, [conversationId, load]);
+
+  useEffect(() => {
+    if (!conversationId) {
+      loadedConvIdRef.current = '';
+      setConvDetail(null);
+      return;
+    }
+    const switched = loadedConvIdRef.current !== conversationId;
+    if (switched) {
+      setConvDetail(null);
+    }
+    let active = true;
+    setConvLoading(true);
+    void getConversationDetail(
+      conversationId,
+      chartWindow ? { from: new Date(chartWindow.from), to: new Date(chartWindow.to) } : undefined,
+    )
+      .then((detail) => {
+        if (!active) return;
+        loadedConvIdRef.current = conversationId;
+        setConvDetail(detail);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (switched) {
+          setConvDetail(null);
+        }
+        message.error(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setConvLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversationId, chartWindow, tick]);
 
   // Switching to latency on an already-loaded window fetches only the latency
   // series (never re-querying requests or breakdown). Switching among
@@ -611,6 +761,13 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       onClear: () => setErrorClass(''),
     });
   }
+  if (conversationId) {
+    activeChips.push({
+      id: 'conversation',
+      label: `${t('对话')}: ${convDetail?.title || shortConversationId(conversationId)}`,
+      onClear: () => setConversationId(''),
+    });
+  }
 
   const clearAllFilters = () => {
     setProvider('');
@@ -626,6 +783,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     setErrorsOnly(false);
     setCapturedOnly(false);
     setErrorClass('');
+    setConversationId('');
     setZoomStack([]);
   };
 
@@ -875,110 +1033,252 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         </div>
       ) : null}
 
-      <div style={{ marginBottom: 12 }}>
-        <KpiStrip
-          kpi={breakdown?.kpi}
-          previous={breakdown?.previous}
-          loading={loading}
-          failed={breakdownFailed}
-          onPivotErrors={() => setErrorsOnly(true)}
-          onPivotTruncated={() => setTruncated('1')}
-          onPivotEarlyFinish={() => setEarly(true)}
-        />
-      </div>
-
-      {chartWindow ? (
-        <div style={{ marginBottom: 12 }}>
-          <Space wrap style={{ marginBottom: 4 }}>
-            <Typography.Text strong>{t('会话趋势')}</Typography.Text>
-            {zoomStack.length > 1 ? (
-              <Button
-                size="small"
-                type="link"
-                icon={<RollbackOutlined />}
-                onClick={() => setZoomStack((stack) => stack.slice(0, -1))}
-              >
-                {t('返回上级视图')}
-              </Button>
-            ) : null}
-            {zoomStack.length > 0 ? (
-              <IconAction
-                size="small"
-                type="link"
-                label={t('清除缩放')}
-                icon={<CompressOutlined />}
-                onClick={() => setZoomStack([])}
-              />
-            ) : null}
-          </Space>
-          <SessionChart
-            points={series?.points ?? []}
-            from={chartWindow.from}
-            to={chartWindow.to}
-            bucket={chartWindow.bucket}
-            metric={metric}
-            onMetricChange={setMetric}
-            failed={seriesFailed}
-            onSelect={(b) => {
-              if (b === undefined) {
-                setZoomStack([]);
-              } else {
-                pushZoom({ from: b, to: b + chartWindow.bucket });
-              }
+      {conversationId ? (
+        <>
+          <div
+            data-role="conversation-focus-kpis"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
+              gap: 8,
+              marginBottom: 12,
             }}
-            onBrushRange={handleBrushRange}
-          />
-        </div>
-      ) : null}
+          >
+            <Card size="small" styles={{ body: { padding: 10 } }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('对话轮次')}</Typography.Text>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>
+                {convDetail ? `${convDetail.turns}` : '—'}
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {convDetail ? `${t('主')} ${convDetail.mainTurns} / ${t('子')} ${convDetail.subagentTurns}` : ''}
+              </Typography.Text>
+            </Card>
+            <Card size="small" styles={{ body: { padding: 10 } }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('峰值输入')}</Typography.Text>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>
+                {convDetail ? formatCount(convDetail.peakInput) : '—'}
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {convDetail ? `${t('累计')} ${formatCount(convDetail.inputTokens)}` : ''}
+              </Typography.Text>
+            </Card>
+            <Card size="small" styles={{ body: { padding: 10 } }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('缓存命中')}</Typography.Text>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>
+                {convDetail ? `${Math.round((convDetail.cacheHitRate || 0) * 100)}%` : '—'}
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {convDetail ? `${formatCount(convDetail.cachedTokens)} tok` : ''}
+              </Typography.Text>
+            </Card>
+            <Card size="small" styles={{ body: { padding: 10 } }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('压缩 / 错误')}</Typography.Text>
+              <div style={{ fontSize: 18, fontWeight: 600 }}>
+                {convDetail ? `${convDetail.compactions} / ${convDetail.errors}` : '—'}
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                {convDetail ? `${t('节点')} ${convDetail.distinctNodes}` : ''}
+              </Typography.Text>
+            </Card>
+          </div>
 
-      <div style={{ marginBottom: 12 }}>
-        <BreakdownPanel
-          groupBy={groupBy}
-          onGroupByChange={setGroupBy}
-          data={breakdown ?? undefined}
-          loading={loading}
-          failed={breakdownFailed}
-          activeKey={activeBreakdownKey}
-          onSelectKey={handleBreakdownSelect}
-        />
-      </div>
+          <div style={{ marginBottom: 12 }}>
+            <Space wrap style={{ marginBottom: 6 }}>
+              <Typography.Text strong>
+                {convDetail?.title || shortConversationId(conversationId)}
+              </Typography.Text>
+              {convDetail?.title ? (
+                <Tag style={{ fontFamily: 'monospace' }}>{shortConversationId(conversationId)}</Tag>
+              ) : null}
+            </Space>
+            <ConversationCurve
+              turns={convDetail?.turnsList ?? []}
+              truncatedTurns={convDetail?.truncatedTurns}
+              selectedRequestId={selected?.requestId}
+              onSelectTurn={(reqId) => {
+                const turn = convDetail?.turnsList.find((item) => item.requestId === reqId);
+                if (!turn) return;
+                setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+              }}
+            />
+          </div>
 
-      {rows.map((r) => {
-        const failed = r.status >= 400 || !!r.error;
-        const classLabel = errorClassLabel(r);
-        const keyLabel = gatewayKeyLabel(r);
-        const retry = retryLabel(r);
-        const captureLabel = bodyCaptureLabel(r);
-        const routeLabel = r.route ? r.routeName || r.route : 'unrouted';
-        const providerLabel = r.providerName || r.provider;
-        const nodeLabel = r.node ? `/${r.nodeName || r.node}` : '';
-        const ttftLabel = r.ttftMs && r.ttftMs > 0 ? ` · TTFT ${formatDurationMs(r.ttftMs)}` : '';
-        const cachePct =
-          r.inputTokens > 0 && r.cachedTokens > 0
-            ? ` · Cache ${Math.min(100, Math.round((r.cachedTokens / r.inputTokens) * 100))}%`
-            : '';
-        return (
-          <ListCard
-            key={r.requestId}
-            title={r.clientModel || r.model || r.requestId}
-            subtitle={`${formatDateTime(r.ts)} · ${routeLabel} · ${providerLabel}${nodeLabel} · ${r.durationMs}ms${ttftLabel} · ${formatCount(r.inputTokens)}/${formatCount(r.outputTokens)} tok${cachePct}${r.effort && r.effort !== 'none' ? ` · effort ${r.effort}` : ''}${keyLabel ? ` · ${keyLabel}` : ''}${classLabel ? ` · ${classLabel}` : ''}${r.error ? ` · ${r.error}` : ''}`}
-            tags={
-              <Space size={4}>
-                {r.truncated ? <TruncatedHint /> : null}
-                {captureLabel ? <Tag color="blue">{captureLabel}</Tag> : null}
-                {retry ? <Tag color="geekblue">{retry}</Tag> : null}
-                <Tag color={failed ? 'red' : r.status >= 300 ? 'orange' : 'green'}>{statusLabel(r)}</Tag>
+          {(convDetail?.turnsList ?? []).map((turn) => {
+            const failed = turn.status >= 400 || !!turn.error;
+            const nodeLabel = turn.nodeName || turn.node || '';
+            const providerLabel = turn.providerName || turn.provider || '';
+            return (
+              <ListCard
+                key={turn.requestId}
+                title={
+                  <Space size={6} wrap>
+                    <Typography.Text strong>{`T${turn.turn}`}</Typography.Text>
+                    <span>{turn.clientModel || turn.model || turn.requestId}</span>
+                  </Space>
+                }
+                subtitle={`${formatDateTime(turn.ts)}${providerLabel ? ` · ${providerLabel}` : ''}${nodeLabel ? `/${nodeLabel}` : ''} · ${turn.durationMs}ms${turn.ttftMs ? ` · TTFT ${formatDurationMs(turn.ttftMs)}` : ''} · ${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok${turn.cachedTokens > 0 ? ` · ${t('缓存')} ${formatCount(turn.cachedTokens)}` : ''}${turn.error ? ` · ${turn.error}` : ''}`}
+                tags={
+                  <Space size={4} wrap>
+                    {turn.inWindow === false ? <Tag>{t('窗口外')}</Tag> : null}
+                    {turn.subagent ? <Tag color="purple">{t('子代理')}</Tag> : null}
+                    {turn.compactionDrop ? <Tag color="orange">{t('压缩')}</Tag> : null}
+                    {turn.truncated ? <TruncatedHint /> : null}
+                    <Tag color={failed ? 'red' : turn.status >= 300 ? 'orange' : 'green'}>
+                      {turn.status || 'ERR'}
+                    </Tag>
+                  </Space>
+                }
+                onClick={() => setSelected(turnToRequestRow(turn, conversationId, convDetail?.title))}
+              />
+            );
+          })}
+          {!convLoading && (!convDetail || convDetail.turnsList.length === 0) ? (
+            <Typography.Text type="secondary">{t('暂无轮次数据')}</Typography.Text>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div style={{ marginBottom: 12 }}>
+            <KpiStrip
+              kpi={breakdown?.kpi}
+              previous={breakdown?.previous}
+              loading={loading}
+              failed={breakdownFailed}
+              onPivotErrors={() => setErrorsOnly(true)}
+              onPivotTruncated={() => setTruncated('1')}
+              onPivotEarlyFinish={() => setEarly(true)}
+            />
+          </div>
+
+          {chartWindow ? (
+            <div style={{ marginBottom: 12 }}>
+              <Space wrap style={{ marginBottom: 4 }}>
+                <Typography.Text strong>{t('会话趋势')}</Typography.Text>
+                {zoomStack.length > 1 ? (
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<RollbackOutlined />}
+                    onClick={() => setZoomStack((stack) => stack.slice(0, -1))}
+                  >
+                    {t('返回上级视图')}
+                  </Button>
+                ) : null}
+                {zoomStack.length > 0 ? (
+                  <IconAction
+                    size="small"
+                    type="link"
+                    label={t('清除缩放')}
+                    icon={<CompressOutlined />}
+                    onClick={() => setZoomStack([])}
+                  />
+                ) : null}
               </Space>
-            }
-            onClick={() => setSelected(r)}
-          />
-        );
-      })}
-      {rows.length === 0 && !loading ? (
-        <Typography.Text type="secondary">{t('没有会话')}</Typography.Text>
-      ) : null}
+              <SessionChart
+                points={series?.points ?? []}
+                from={chartWindow.from}
+                to={chartWindow.to}
+                bucket={chartWindow.bucket}
+                metric={metric}
+                onMetricChange={setMetric}
+                failed={seriesFailed}
+                onSelect={(b) => {
+                  if (b === undefined) {
+                    setZoomStack([]);
+                  } else {
+                    pushZoom({ from: b, to: b + chartWindow.bucket });
+                  }
+                }}
+                onBrushRange={handleBrushRange}
+              />
+            </div>
+          ) : null}
 
-      <RequestDetailDrawer request={selected} onClose={() => setSelected(null)} />
+          <div style={{ marginBottom: 12 }}>
+            <BreakdownPanel
+              groupBy={groupBy}
+              onGroupByChange={setGroupBy}
+              data={breakdown ?? undefined}
+              loading={loading}
+              failed={breakdownFailed}
+              activeKey={activeBreakdownKey}
+              onSelectKey={handleBreakdownSelect}
+            />
+          </div>
+
+          <div
+            data-role="requests-view-switch"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}
+          >
+            <Segmented
+              size="small"
+              value={view}
+              onChange={(val) => setView(val as 'requests' | 'conversations')}
+              options={[
+                { value: 'requests', label: t('请求') },
+                { value: 'conversations', label: t('对话') },
+              ]}
+            />
+          </div>
+
+          {view === 'conversations' ? (
+            <ConversationList
+              conversations={conversations}
+              ungroupedCount={ungroupedCount}
+              loading={convLoading}
+              sort={conversationSort}
+              onSortChange={setConversationSort}
+              onSelectConversation={(id) => setConversationId(id)}
+            />
+          ) : (
+            <>
+              {rows.map((r) => {
+                const failed = r.status >= 400 || !!r.error;
+                const classLabel = errorClassLabel(r);
+                const keyLabel = gatewayKeyLabel(r);
+                const retry = retryLabel(r);
+                const captureLabel = bodyCaptureLabel(r);
+                const routeLabel = r.route ? r.routeName || r.route : 'unrouted';
+                const providerLabel = r.providerName || r.provider;
+                const nodeLabel = r.node ? `/${r.nodeName || r.node}` : '';
+                const ttftLabel = r.ttftMs && r.ttftMs > 0 ? ` · TTFT ${formatDurationMs(r.ttftMs)}` : '';
+                const cachePct =
+                  r.inputTokens > 0 && r.cachedTokens > 0
+                    ? ` · Cache ${Math.min(100, Math.round((r.cachedTokens / r.inputTokens) * 100))}%`
+                    : '';
+                return (
+                  <ListCard
+                    key={r.requestId}
+                    title={r.clientModel || r.model || r.requestId}
+                    subtitle={`${formatDateTime(r.ts)} · ${routeLabel} · ${providerLabel}${nodeLabel} · ${r.durationMs}ms${ttftLabel} · ${formatCount(r.inputTokens)}/${formatCount(r.outputTokens)} tok${cachePct}${r.effort && r.effort !== 'none' ? ` · effort ${r.effort}` : ''}${keyLabel ? ` · ${keyLabel}` : ''}${classLabel ? ` · ${classLabel}` : ''}${r.error ? ` · ${r.error}` : ''}`}
+                    tags={
+                      <Space size={4}>
+                        {r.truncated ? <TruncatedHint /> : null}
+                        {captureLabel ? <Tag color="blue">{captureLabel}</Tag> : null}
+                        {retry ? <Tag color="geekblue">{retry}</Tag> : null}
+                        <Tag color={failed ? 'red' : r.status >= 300 ? 'orange' : 'green'}>{statusLabel(r)}</Tag>
+                      </Space>
+                    }
+                    onClick={() => setSelected(r)}
+                  />
+                );
+              })}
+              {rows.length === 0 && !loading ? (
+                <Typography.Text type="secondary">{t('没有会话')}</Typography.Text>
+              ) : null}
+            </>
+          )}
+        </>
+      )}
+
+      <RequestDetailDrawer
+        request={selected}
+        onClose={() => setSelected(null)}
+        onFocusConversation={(id) => {
+          setSelected(null);
+          setConversationId(id);
+        }}
+      />
 
       <Modal
         title={t('捕获规则')}
