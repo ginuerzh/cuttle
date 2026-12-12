@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/ginuerzh/cuttle/internal/authfail"
+	"github.com/ginuerzh/cuttle/internal/capture"
 	"github.com/ginuerzh/cuttle/internal/health"
 	"github.com/ginuerzh/cuttle/internal/stats"
 )
@@ -31,9 +32,10 @@ type eventMessage struct {
 	Health  []health.Route      `json:"health,omitempty"`
 	// EntrypointHealth is the binding health of the current build. It is
 	// omitted when the data plane exposes none.
-	EntrypointHealth []health.Entrypoint `json:"entrypointHealth,omitempty"`
-	AuthFailures     *authfail.Snapshot  `json:"authFailures,omitempty"`
-	Error            string              `json:"error,omitempty"`
+	EntrypointHealth []health.Entrypoint    `json:"entrypointHealth,omitempty"`
+	AuthFailures     *authfail.Snapshot     `json:"authFailures,omitempty"`
+	Captures         []capture.CaptureScope `json:"captures,omitempty"`
+	Error            string                 `json:"error,omitempty"`
 }
 
 // authFailureSnapshot snapshots the optional tracker; nil keeps the field out
@@ -60,6 +62,13 @@ func (s *Server) currentRouteHealth() []health.Route {
 		return nil
 	}
 	return s.routeHealth()
+}
+
+func (s *Server) captureScopes() []capture.CaptureScope {
+	if s.capture == nil {
+		return nil
+	}
+	return s.capture.Scopes()
 }
 
 // currentEntrypointHealth snapshots the binding health; nil keeps the field out
@@ -161,6 +170,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		Health:           s.currentRouteHealth(),
 		EntrypointHealth: s.currentEntrypointHealth(),
 		AuthFailures:     s.authFailureSnapshot(),
+		Captures:         s.captureScopes(),
 	}); err != nil {
 		return
 	}
@@ -240,6 +250,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				Health:           s.currentRouteHealth(),
 				EntrypointHealth: s.currentEntrypointHealth(),
 				AuthFailures:     s.authFailureSnapshot(),
+				Captures:         s.captureScopes(),
 			}); err != nil {
 				return
 			}

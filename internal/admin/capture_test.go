@@ -83,6 +83,38 @@ func TestCaptureAPI(t *testing.T) {
 	}
 }
 
+func TestCaptureAPIRejectsUnknownNodeAndProvider(t *testing.T) {
+	srv, _, _, ts := newTestAdmin(t)
+	client, csrf := login(t, ts.URL)
+	nodeID := identity.Derive(identity.Node, "fast-node")
+	providerID := identity.Derive(identity.Provider, "deepseek")
+	srv.mu.Lock()
+	srv.cfg.Nodes = []config.Node{{ID: nodeID, Name: "fast-node", Provider: providerID}}
+	srv.cfg.Providers = []config.Provider{{ID: providerID, Name: "deepseek"}}
+	srv.mu.Unlock()
+
+	resp := doJSON(t, client, http.MethodPost, ts.URL+"/api/captures",
+		`{"node":"`+nodeID+`","reason":"panel:quick","limit":200,"ttlSeconds":300}`, csrf)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("known node status = %d, want 201", resp.StatusCode)
+	}
+	resp = doJSON(t, client, http.MethodPost, ts.URL+"/api/captures",
+		`{"node":"missing","reason":"bad","limit":1,"ttlSeconds":60}`, csrf)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown node status = %d, want 400", resp.StatusCode)
+	}
+	resp = doJSON(t, client, http.MethodPost, ts.URL+"/api/captures",
+		`{"provider":"`+providerID+`","reason":"panel:quick","limit":200,"ttlSeconds":300}`, csrf)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("known provider status = %d, want 201", resp.StatusCode)
+	}
+	resp = doJSON(t, client, http.MethodPost, ts.URL+"/api/captures",
+		`{"provider":"missing","reason":"bad","limit":1,"ttlSeconds":60}`, csrf)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown provider status = %d, want 400", resp.StatusCode)
+	}
+}
+
 func TestRequestsExposeCapture(t *testing.T) {
 	_, rel, _, ts := newTestAdmin(t)
 	client, _ := login(t, ts.URL)

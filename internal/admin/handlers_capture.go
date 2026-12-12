@@ -12,6 +12,8 @@ import (
 
 type captureRuleInput struct {
 	Route       string `json:"route"`
+	Node        string `json:"node"`
+	Provider    string `json:"provider"`
 	ClientModel string `json:"clientModel"`
 	Reason      string `json:"reason"`
 	Limit       int    `json:"limit"`
@@ -40,18 +42,31 @@ func (s *Server) handleCreateCapture(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ttlSeconds must be positive")
 		return
 	}
-	if route := strings.TrimSpace(in.Route); route != "" {
-		// A rule is scoped by route id: the recorder records the id, so a
-		// display name would never match.
+	route := strings.TrimSpace(in.Route)
+	node := strings.TrimSpace(in.Node)
+	provider := strings.TrimSpace(in.Provider)
+	if route != "" || node != "" || provider != "" {
+		// A rule is scoped by entity id: a display name would never match,
+		// and an unknown id would silently capture nothing.
 		s.mu.Lock()
-		found := routeIndexByID(s.cfg, route) >= 0
+		routeFound := route == "" || routeIndexByID(s.cfg, route) >= 0
+		nodeFound := node == "" || nodeIndexByID(s.cfg, node) >= 0
+		providerFound := provider == "" || providerIndexByID(s.cfg, provider) >= 0
 		s.mu.Unlock()
-		if !found {
+		if !routeFound {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("route %q does not exist", route))
 			return
 		}
+		if !nodeFound {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("node %q does not exist", node))
+			return
+		}
+		if !providerFound {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("provider %q does not exist", provider))
+			return
+		}
 	}
-	rule, err := s.capture.AddRule(in.Route, "", "", in.ClientModel, in.Reason, in.Limit,
+	rule, err := s.capture.AddRule(in.Route, in.Node, in.Provider, in.ClientModel, in.Reason, in.Limit,
 		time.Duration(in.TTLSeconds)*time.Second)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

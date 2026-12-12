@@ -63,6 +63,15 @@ type Rule struct {
 	Used        int           `json:"used"`
 }
 
+// CaptureScope is one exact-scope rule's budget state for the graph.
+type CaptureScope struct {
+	Route    string `json:"route,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Used     int    `json:"used"`
+	Limit    int    `json:"limit"`
+}
+
 // Capture is the bounded preview set persisted for one request.
 type Capture struct {
 	RequestOriginal         string            `json:"requestOriginal,omitempty"`
@@ -242,6 +251,24 @@ func (m *Manager) Rules() []Rule {
 	defer m.mu.Unlock()
 	m.pruneRulesLocked()
 	return append([]Rule(nil), m.rules...)
+}
+
+// Scopes returns the active rules scoped to exactly one entity dimension.
+func (m *Manager) Scopes() []CaptureScope {
+	var out []CaptureScope
+	for _, r := range m.Rules() {
+		n := 0
+		for _, set := range []bool{r.Route != "", r.Node != "", r.Provider != ""} {
+			if set {
+				n++
+			}
+		}
+		if n != 1 {
+			continue
+		}
+		out = append(out, CaptureScope{Route: r.Route, Node: r.Node, Provider: r.Provider, Used: r.Used, Limit: r.Limit})
+	}
+	return out
 }
 
 // RemoveRule deletes one rule.

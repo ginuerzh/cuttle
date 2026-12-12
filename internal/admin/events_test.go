@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,19 +14,21 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/ginuerzh/cuttle/internal/authfail"
+	"github.com/ginuerzh/cuttle/internal/capture"
 	gwconfig "github.com/ginuerzh/cuttle/internal/config"
 	"github.com/ginuerzh/cuttle/internal/health"
 	"github.com/ginuerzh/cuttle/internal/stats"
 )
 
 type eventSnapshot struct {
-	Type             string              `json:"type"`
-	Since            string              `json:"since"`
-	To               string              `json:"to"`
-	Metrics          stats.GraphMetrics  `json:"metrics"`
-	Health           []health.Route      `json:"health"`
-	EntrypointHealth []health.Entrypoint `json:"entrypointHealth"`
-	AuthFailures     *authfail.Snapshot  `json:"authFailures"`
+	Type             string                 `json:"type"`
+	Since            string                 `json:"since"`
+	To               string                 `json:"to"`
+	Metrics          stats.GraphMetrics     `json:"metrics"`
+	Health           []health.Route         `json:"health"`
+	EntrypointHealth []health.Entrypoint    `json:"entrypointHealth"`
+	AuthFailures     *authfail.Snapshot     `json:"authFailures"`
+	Captures         []capture.CaptureScope `json:"captures"`
 }
 
 func newEventsAdmin(t *testing.T) (*Server, *recordingReloader, *httptest.Server) {
@@ -115,6 +118,77 @@ func TestEventsCarriesRouteHealth(t *testing.T) {
 	snap := readSnapshot(t, conn)
 	if len(snap.Health) != 1 || !snap.Health[0].Nodes[0].Dead {
 		t.Fatalf("health = %+v", snap.Health)
+	}
+}
+
+func readRawSnapshot(t *testing.T, conn *websocket.Conn, wantCaptures bool) eventSnapshot {
+	t.Helper()
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read snapshot: %v", err)
+		}
+		var probe struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			t.Fatal(err)
+		}
+		if probe.Type != "snapshot" {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		_, present := fields["captures"]
+		if present != wantCaptures {
+			t.Fatalf("captures present = %v, want %v (raw = %s)", present, wantCaptures, raw)
+		}
+		var snap eventSnapshot
+		if err := json.Unmarshal(raw, &snap); err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+}
+
+func TestSnapshotCarriesCaptures(t *testing.T) {
+	s, _, ts := newEventsAdmin(t)
+	client, _ := login(t, ts.URL)
+
+	// Fresh server, no rules: captures field absent.
+	conn, _, err := dialEvents(t, ts.URL, client.Jar, "?range=1h", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap := readRawSnapshot(t, conn, false); len(snap.Captures) != 0 {
+		t.Fatalf("captures = %+v, want empty", snap.Captures)
+	}
+	conn.Close()
+
+	nodeID := "n_0000000001"
+	if _, err := s.capture.AddRule("", nodeID, "", "", "panel:quick", 200, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// Wide rule (route+node) must not appear.
+	if _, err := s.capture.AddRule("r_0000000001", nodeID, "", "", "wide", 5, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	conn, _, err = dialEvents(t, ts.URL, client.Jar, "?range=1h", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	snap := readRawSnapshot(t, conn, true)
+	if len(snap.Captures) != 1 {
+		t.Fatalf("captures = %+v, want one node row", snap.Captures)
+	}
+	got := snap.Captures[0]
+	if got.Node != nodeID || got.Route != "" || got.Provider != "" || got.Used != 0 || got.Limit != 200 {
+		t.Fatalf("capture scope = %+v, want {node:%s used:0 limit:200}", got, nodeID)
 	}
 }
 
