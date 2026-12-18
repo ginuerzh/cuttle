@@ -179,6 +179,28 @@ describe('ToolChain banner', () => {
     expect(html).toContain('原始捕获：正文 1 / 仅头部 1 / 缺失 1 / 旧行 2 / 仅首尾 SSE 1 / 截断 1（共 5 轮）');
   });
 
+  it('renders a known-request gap as a button and an unknown-request gap as plain text', () => {
+    const html = renderToStaticMarkup(
+      <ToolChain
+        data={data({
+          completeness: {
+            verdict: 'gapped',
+            gaps: [
+              { kind: 'legacy', turn: 1, requestId: 'req-1' },
+              { kind: 'legacy', turn: 99, requestId: 'req-missing' },
+            ],
+          },
+        })}
+        turns={turns}
+        onOpenRequest={() => {}}
+      />,
+    );
+    expect(html).toContain('<button');
+    expect(html).toContain('第 T1 轮：旧数据（审计状态未知）');
+    // Unknown requestId must not be a dead button: label as plain span.
+    expect(html).toContain('<span>第 T99 轮：旧数据（审计状态未知）</span>');
+  });
+
   it('shows the unknown verdict', () => {
     const html = renderToStaticMarkup(
       <ToolChain data={data({ completeness: { verdict: 'unknown', gaps: [] } })} turns={turns} />,

@@ -732,8 +732,8 @@ per argument/result and 256 rows per request), generation parameters
 (`requests.system_sha256`/`system_tokens`), and a per-request audit state in
 the additive column `requests.tool_audit_state`. Accepted state values are
 `ok` (the rewriter ran the extraction channel for the request), `off`
-(`stats.toolAudit: false`), `skipped` (for example a locally answered
-`count_tokens` request, which keeps its conversation turn number but takes no
+(`stats.toolAudit: false`), `skipped` (for example a forwarded
+`count_tokens` request that reaches a rewriter, which keeps its conversation turn number but takes no
 part in tool-chain threads, evidence, or the verdict), and `unavailable`
 (the request never reached a rewriter, such as a zero-node draft entrypoint
 or a failure before node selection). Rows written before this column existed

@@ -2,6 +2,7 @@ package stats
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/ginuerzh/cuttle/internal/toolaudit"
@@ -138,12 +139,41 @@ func (s *Store) ToolAuditConversation(ctx context.Context, conversationID string
 	return &out, nil
 }
 
+// sortAuditGaps orders gaps deterministically: global gaps (turn 0) first,
+// then gaps by turn ascending with turnless gaps last, preserving the
+// original relative order for ties (stable sort).
+func sortAuditGaps(gaps []ToolAuditGap) {
+	sort.SliceStable(gaps, func(i, j int) bool {
+		isGlobal := func(g ToolAuditGap) bool {
+			return g.Kind == "truncated_turns" || g.Kind == "truncated_calls"
+		}
+		gi, gj := isGlobal(gaps[i]), isGlobal(gaps[j])
+		if gi != gj {
+			return gi
+		}
+		if gi && gj {
+			return false // stable: keep assembly order (turns before calls)
+		}
+		ti, tj := gaps[i].Turn, gaps[j].Turn
+		if ti == 0 && tj == 0 {
+			return false
+		}
+		if ti == 0 {
+			return false // turnless goes last
+		}
+		if tj == 0 {
+			return true
+		}
+		return ti < tj
+	})
+}
+
 // buildConversationToolAudit is the pure read model behind
 // ToolAuditConversation: Gemini heuristic dedup, origin attribution,
 // gaps/caveats/verdict and capture evidence. Gaps are ordered: global
-// truncations, per-turn audit state, per-call defects in call order, then
-// tail calls. Skipped turns keep their number but take no part in threads,
-// evidence or the verdict.
+// truncations first, then by turn ascending (turnless last), preserving
+// relative order for ties. Skipped turns keep their number but take no part
+// in threads, evidence or the verdict.
 func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncatedTurns, truncatedCalls bool) ConversationToolAudit {
 	turns := make([]auditTurn, len(turnsIn))
 	copy(turns, turnsIn)
@@ -272,15 +302,17 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 	for _, idx := range auditable {
 		t := turns[idx]
 		switch t.AuditState {
-		case toolaudit.AuditStateUnknown:
-			hasLegacy = true
-			turnGaps = append(turnGaps, ToolAuditGap{Kind: "legacy", Turn: t.Turn, RequestID: t.RequestID})
 		case toolaudit.AuditStateOK:
 			hasOK = true
 		case toolaudit.AuditStateOff:
 			turnGaps = append(turnGaps, ToolAuditGap{Kind: "audit_off", Turn: t.Turn, RequestID: t.RequestID})
 		case toolaudit.AuditStateUnavailable:
 			turnGaps = append(turnGaps, ToolAuditGap{Kind: "audit_unavailable", Turn: t.Turn, RequestID: t.RequestID})
+		default:
+			// Legacy ("") and any unrecognized state: unknown audit state,
+			// never proves completeness.
+			hasLegacy = true
+			turnGaps = append(turnGaps, ToolAuditGap{Kind: "legacy", Turn: t.Turn, RequestID: t.RequestID})
 		}
 	}
 
@@ -339,6 +371,7 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 	gaps = append(gaps, turnGaps...)
 	gaps = append(gaps, callGaps...)
 	gaps = append(gaps, tailGaps...)
+	sortAuditGaps(gaps)
 
 	var caveats []string
 	if heuristic {

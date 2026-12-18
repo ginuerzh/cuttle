@@ -289,6 +289,57 @@ func TestBuildConversationAuditVerdictRules(t *testing.T) {
 	})
 }
 
+func TestBuildConversationAuditGapOrder(t *testing.T) {
+	var turns []auditTurn
+	for i := 1; i <= 10; i++ {
+		turns = append(turns, okTurn(i, fmt.Sprintf("r%d", i)))
+	}
+	turns[9].AuditState = "off" // turnGap at turn 10
+	calls := []ToolCall{{
+		CallID: "c1", RequestID: "r2", ToolName: "Bash", Source: "response",
+		ArgumentsTruncated: true, Result: "done", ResultRequestID: "r3",
+	}}
+	out := buildConversationToolAudit(turns, calls, true, false)
+	if len(out.Completeness.Gaps) == 0 || out.Completeness.Gaps[0].Kind != "truncated_turns" {
+		t.Fatalf("global gap must come first: %v", gapKinds(out))
+	}
+	idxTurn2, idxTurn10 := -1, -1
+	for i, g := range out.Completeness.Gaps {
+		switch g.Turn {
+		case 2:
+			if idxTurn2 < 0 {
+				idxTurn2 = i
+			}
+		case 10:
+			if idxTurn10 < 0 {
+				idxTurn10 = i
+			}
+		}
+	}
+	if idxTurn2 < 0 || idxTurn10 < 0 || idxTurn2 > idxTurn10 {
+		t.Fatalf("gaps out of turn order: idx turn2=%d turn10=%d gaps=%+v", idxTurn2, idxTurn10, out.Completeness.Gaps)
+	}
+}
+
+func TestBuildConversationAuditBogusState(t *testing.T) {
+	out := buildConversationToolAudit([]auditTurn{
+		{Turn: 1, RequestID: "r1", AuditState: "weird"},
+	}, nil, false, false)
+	if out.Completeness.Verdict != "unknown" {
+		t.Fatalf("bogus-only verdict = %q, want unknown (gaps %v)", out.Completeness.Verdict, gapKinds(out))
+	}
+	if !hasGapKind(out, "legacy") {
+		t.Fatalf("bogus state should emit legacy gap: %v", gapKinds(out))
+	}
+	mixed := buildConversationToolAudit([]auditTurn{
+		{Turn: 1, RequestID: "r1", AuditState: "weird"},
+		okTurn(2, "r2"),
+	}, nil, false, false)
+	if mixed.Completeness.Verdict != "gapped" {
+		t.Fatalf("bogus+ok verdict = %q, want gapped (gaps %v)", mixed.Completeness.Verdict, gapKinds(mixed))
+	}
+}
+
 func TestBuildConversationAuditAttribution(t *testing.T) {
 	turns := []auditTurn{
 		okTurn(1, "r1"),

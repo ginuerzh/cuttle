@@ -356,7 +356,9 @@ export function ToolChain({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {(completeness?.gaps ?? []).map((gap, idx) => {
                 const label = gapLabel(gap, gap.callId ? callById.get(gap.callId) : undefined);
-                const clickable = Boolean(gap.requestId && onOpenRequest);
+                const clickable = Boolean(
+                  gap.requestId && onOpenRequest && turns.find((turn) => turn.requestId === gap.requestId),
+                );
                 return (
                   <div key={`${gap.kind}-${gap.turn ?? ''}-${gap.callId ?? ''}-${gap.requestId ?? ''}-${idx}`}>
                     {clickable ? (
