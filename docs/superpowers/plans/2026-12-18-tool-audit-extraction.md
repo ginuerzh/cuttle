@@ -213,12 +213,12 @@
 - [ ] **Step 5: Commit** `feat(stats): wire recorder tool-audit persistence and capture markers`.
 
 **Implementation record — Task 7**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `3a2aadc5`
+- Files changed: internal/capture/capture.go, internal/capture/capture_test.go, internal/stats/recorder.go, internal/stats/recorder_toolaudit.go (new), internal/stats/recorder_audit_test.go (new)
+- Tests/commands + results: targeted RED → GREEN; `GOWORK=off go test ./internal/capture ./internal/stats -count=1` PASS; `GOWORK=off go build ./... && GOWORK=off go vet ./...` PASS
+- Review findings/fixes: test payload lacked a header so the header-mode snapshot was legitimately dropped; added User-Agent to the fixture instead of weakening the assertion; removed unused import
+- Deferred/limitations: tool rows write failure only logs (verified request row survives and call not marked seen); per-request cap drops beyond 256 not marked seen
 
 ---
 

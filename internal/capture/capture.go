@@ -335,7 +335,7 @@ func (m *Manager) Start(sid, route, node, provider, clientModel string) (string,
 		if sessionReason == "" {
 			sessionReason = reason
 		}
-		m.sessions[sid] = newSession(sessionReason, false, m.now())
+		m.sessions[sid] = newSession(sessionReason, "rule", false, m.now())
 		return reason, true
 	}
 
@@ -344,14 +344,14 @@ func (m *Manager) Start(sid, route, node, provider, clientModel string) (string,
 		if len(m.sessions) >= maxSessions || m.totalBytes >= maxTotalBytes {
 			return "", false
 		}
-		m.sessions[sid] = newSession("mode:errors", true, m.now())
+		m.sessions[sid] = newSession("mode:errors", "errors", true, m.now())
 		return "mode:errors", true
 	case "sample":
 		if m.policy.SampleRate > 0 && m.rand() < m.policy.SampleRate {
 			if len(m.sessions) >= maxSessions || m.totalBytes >= maxTotalBytes {
 				return "", false
 			}
-			m.sessions[sid] = newSession("mode:sample", false, m.now())
+			m.sessions[sid] = newSession("mode:sample", "sample", false, m.now())
 			return "mode:sample", true
 		}
 	}
@@ -376,7 +376,7 @@ func (m *Manager) Offer(sid, direction string, original, rewritten []byte, ssePh
 			m.totalBytes = 0
 		}
 		prev := s.capture
-		*s = *newSession(prev.Reason, prev.OnError, prev.CreatedAt)
+		*s = *newSession(prev.Reason, prev.Origin, prev.OnError, prev.CreatedAt)
 		s.attempt = attempt
 	}
 	if m.totalBytes+len(original)+len(rewritten) > maxTotalBytes {
@@ -403,6 +403,9 @@ func (m *Manager) Offer(sid, direction string, original, rewritten []byte, ssePh
 	if strings.TrimSpace(ssePhase) != "" || eventIndex > 0 {
 		if len(original) > 0 {
 			s.capture.SSIEvents++
+			if s.capture.SSERetention == "" {
+				s.capture.SSERetention = "first_last"
+			}
 		}
 		if len(original) > 0 {
 			var trunc bool
@@ -458,9 +461,9 @@ func (m *Manager) Finish(sid string) (*Capture, bool) {
 	return &out, true
 }
 
-func newSession(reason string, onError bool, now time.Time) *session {
+func newSession(reason, origin string, onError bool, now time.Time) *session {
 	return &session{
-		capture:  Capture{Reason: reason, OnError: onError, CreatedAt: now},
+		capture:  Capture{Reason: reason, Origin: origin, OnError: onError, CreatedAt: now},
 		reqHash:  sha256.New(),
 		respHash: sha256.New(),
 		attempt:  -1,
