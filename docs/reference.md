@@ -759,29 +759,39 @@ returns empty `calls`/`gaps` arrays, a verdict of `unknown`, and zero
 evidence. Each conversation call is a flat `ToolChainCall`: the stored tool
 call plus read-time attribution fields `originTurn`, `originRequestId`,
 `originAgentId`, `originSubagent`, `originUnknown`, and `orphan`.
-Response-source calls originate on the turn that first saw them;
-request-source and legacy calls originate on the nearest preceding
+Response-source calls originate on the turn that first saw them — this
+includes legacy Gemini rows with an empty `source` but a `gemini:resp:`
+call-id prefix, which are still treated as response-source. Request-source
+calls and other legacy calls originate on the nearest preceding
 non-skipped turn in the same agent thread, or are marked `originUnknown`
 when there is no such turn (the first turn, or a first-seen turn outside the
 analyzed window). Result-only rows with no tool name stay in `calls` with
-`orphan: true`. At read time, a Gemini response-side heuristic row and the
+`orphan: true`; when their first-seen turn is known they keep that turn's
+origin fields, and `originUnknown` is set only when there is no such turn.
+At read time, a Gemini response-side heuristic row and the
 request-side row that recovers it on the immediately following turn of the
 same thread collapse into one call when name and arguments match; unmatched
 rows stay as-is.
 
 `completeness.verdict` is one of `complete`, `gapped`, or `unknown`.
-Precedence: `unknown` when there are no auditable turns (empty, skipped-only,
-or all legacy including legacy mixed with `off`/`unavailable` but no `ok`),
-then `gapped` when at least one `ok` turn has any gap or when every auditable
-turn is `off`/`unavailable`, otherwise `complete`. Legacy turns therefore
-never prove completeness. Gap kinds are `truncated_turns` (more than 1000
+Legacy turns are auditable: they count in evidence and produce `legacy`
+gaps, but they never prove completeness on their own. Precedence:
+`unknown` if there are no auditable turns, or if there is no `ok` turn but
+at least one legacy turn (legacy mixed with `off`/`unavailable` stays
+`unknown`); else `gapped` if any gap exists while an `ok` turn is present
+(the gap may be the global `truncated_turns`/`truncated_calls`, or a gap on
+a non-`ok` turn) or if every auditable turn is `off`/`unavailable`; else
+`complete`. Gap kinds are `truncated_turns` (more than 1000
 turns; only the first 1000 are analyzed), `truncated_calls` (the call query
 hit `limit`), `legacy`, `audit_off`, `audit_unavailable`,
 `arguments_truncated`, `result_truncated`, `orphan_result`, `missing_result`
 (no result recorded and a later turn exists in the same thread; a call on the
 thread's last turn is still pending, not a gap), and `tail_call_missing`
-(the thread's last `ok` turn finished with `finish_reason=tool_calls` but no
-call was assembled for it). Gaps carry `kind` plus `turn`, `requestId`, and
+(fires when the thread's last auditable turn is `ok`, finished with
+`finish_reason=tool_calls`, and no call row for that turn was assembled;
+if the thread's last auditable turn is `off`/`unavailable`, no
+`tail_call_missing` is produced for it or for any earlier turn). Gaps
+carry `kind` plus `turn`, `requestId`, and
 `callId` when the defect can be pinned to one. Caveats never downgrade the
 verdict: `heuristic_pairing` marks Gemini heuristic pairing, and
 `unknown_origin` marks calls that could not be attributed to a preceding
