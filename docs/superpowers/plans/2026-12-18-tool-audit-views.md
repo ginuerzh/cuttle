@@ -172,12 +172,12 @@
 - [ ] **Step 5: Commit** `feat(stats): compute conversation tool-chain completeness`.
 
 **Implementation record — Task 3**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) 839f00bb `feat(stats): compute conversation tool-chain completeness`
+- Files changed: internal/stats/audit.go (new: ToolChainCall/ToolAuditGap/ToolAuditCompleteness/ToolAuditEvidence/ConversationToolAudit types, Store.ToolAuditConversation with one LEFT JOIN request_captures turns query LIMIT 1001 + ToolCallsByConversation, pure buildConversationToolAudit + auditTurn, thread key agent:<id>/subagent/main, Gemini heuristic dedup before attribution, origin attribution, gaps/caveats/verdict/evidence, skipped turns keep numbering but are excluded), internal/stats/audit_test.go (new: complete, gap-kind table, verdict rules, attribution, missing-result pending vs gap, Gemini dedup incl. legacy prefix/FIFO/orphan, evidence, store, JSON shape)
+- Tests/commands + results: RED `GOWORK=off go test ./internal/stats -run 'ConversationAudit|ToolAuditConversation' -count=1` → build FAIL (undefined ConversationToolAudit/ToolChainCall/auditTurn et al.). GREEN focused: same command with `-v` → PASS (all 9 tests incl. subtests). Package: `GOWORK=off go vet ./internal/stats` clean; `GOWORK=off go test ./internal/stats -count=1` → ok (53.2s).
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: read model only; admin wiring (Task 4) and web views (Tasks 5–7) still to come. No schema change; pre-upgrade rows read auditState "" (legacy) / source "" (legacy Gemini prefix dedup still applies), never judged complete.
 
 ---
 
