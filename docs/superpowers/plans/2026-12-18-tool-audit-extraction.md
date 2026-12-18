@@ -133,12 +133,12 @@
 - [ ] **Step 5: Commit** `feat(toolaudit): add response-side call, usage detail and truncation helpers`.
 
 **Implementation record — Task 4**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `e3c356c3`
+- Files changed: internal/toolaudit/response.go (new), internal/toolaudit/usage.go (new), internal/toolaudit/response_test.go (new)
+- Tests/commands + results: `GOWORK=off go test ./internal/toolaudit -run 'Response|Usage|Truncate' -count=1` RED (undefined) → GREEN; `GOWORK=off go test ./internal/toolaudit -count=1` PASS
+- Review findings/fixes: simplified usageEnvelope struct (embedded duplicate fields removed)
+- Deferred/limitations: Anthropic/Chat streaming delta assembly intentionally not implemented (accepted gap per spec)
 
 ---
 
