@@ -323,12 +323,12 @@
 - [ ] **Step 5: Commit** `feat(web): add tool-chain mode to conversation focus`.
 
 **Implementation record — Task 7**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) f2f0d034 `feat(web): add tool-chain mode to conversation focus`
+- Files changed: web/src/pages/Requests.tsx (conversation focus: `convMode: 'turns' | 'tools'` state defaulting to `turns`, `toolCalls`/`toolLoading`/`toolFailed`/`toolReload` state; `Segmented` 对话/工具链 next to the conversation title with KPI cards kept; existing `ConversationCurve` + turns ListCards rendered only in `turns` mode, `<ToolChain data turns loading failed onRetry onOpenRequest>` rendered in `tools` mode; effect on `[conversationId, convMode, tick, toolReload]` fetching `getToolCalls(conversationId, 1000)` with active cancellation only when `conversationId && convMode === 'tools'`; `onOpenRequest` looks up `convDetail.turnsList` and calls `setSelected(turnToRequestRow(...))` when found, otherwise ignores; `onRetry` bumps the reload counter; mode resets to `turns` and tool data clears when the conversation exits, and tool data clears on switching to a different conversation), web/src/pages/Requests.dom.test.tsx (added `getToolCalls` to the `vi.mock('../api/client')` factory plus a mutable failure toggle; new `RequestsPage tool-chain mode` describe — URL-entered focus switching fetch/banner/call/turn-list hide + switch back, gap-link opens `getRequest`, getToolCalls failure renders 工具调用加载失败 + 重试 refetch succeeds, refresh tick refetches). No new en-US entries needed: 工具链/对话/工具调用加载失败/重试 already exist from Tasks 5–6; no new dependencies.
+- Tests/commands + results: RED first — `cd web && npx vitest run src/pages/Requests.dom.test.tsx` failed (4 new tool-chain tests: segmented item 工具链 not found; 11 existing passed). GREEN: `cd web && npx vitest run src/pages/Requests.dom.test.tsx src/pages/Requests.test.ts` → PASS (2 files, 22 tests); `npx tsc --noEmit` → clean. Full web suite deferred to Task 8 per brief.
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: Switching conversation while staying in `tools` mode keeps tools mode and refetches for the new conversation (effect deps include `conversationId`, data cleared on switch) — brief only mandates the reset when leaving focus entirely. Tool-chain data is not cached across mode toggles within a conversation (re-entering `tools` refetches); tick also refetches in tools mode, which is covered by a test.
 
 ---
 
