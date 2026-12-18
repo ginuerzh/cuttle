@@ -209,12 +209,12 @@
 - [ ] **Step 5: Commit** `feat(admin): expose conversation tool-chain completeness`.
 
 **Implementation record — Task 4**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) 4b19da58847597cf24661fd534d7c3882fdb9be2 `feat(admin): expose conversation tool-chain completeness`
+- Files changed: internal/admin/handlers_toolcalls.go (toolCallsResponse Calls []stats.ToolChainCall plus Completeness/Evidence pointers with omitempty; conversation branch via Store.ToolAuditConversation setting calls/truncatedCalls/completeness/evidence with nil calls/gaps normalized to []; request branch wraps ToolCallsByRequest rows as ToolChainCall leaving completeness/evidence nil so keys are absent; 401/400/503/limit-clamp handling unchanged), internal/admin/toolcalls_test.go (unknown-conversation completeness/evidence/array assertions, request-omission assertion, new TestToolCallsConversationCompleteness seeding ToolAuditState "ok" requests + response-source tool call for verdict complete with source/originTurn/evidence and flat []stats.ToolCall decode compat)
+- Tests/commands + results: RED `GOWORK=off go test ./internal/admin -run TestToolCalls -count=1` → FAIL (unknown completeness missing, conversation completeness missing). GREEN focused `GOWORK=off go test ./internal/admin -run TestToolCalls -count=1 -v` → PASS (TestToolCallsEndpoint, TestToolCallsConversationCompleteness); `GOWORK=off go vet ./internal/admin` clean; `GOWORK=off go test ./internal/admin -count=1` → ok (22.0s).
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: admin JSON wiring only; web types/client/views are Tasks 5–7. Defensive nil-audit branch yields unknown verdict + zero evidence + empty arrays (Store.ToolAuditConversation currently never returns nil audit with nil error).
 
 ---
 
