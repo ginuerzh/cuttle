@@ -28,6 +28,15 @@ function effectiveTurn(call: ToolCall, turns: ConversationTurn[]): number {
 }
 
 /**
+ * Request the `T{effectiveTurn}` badge opens: the origin request when known
+ * (for request-sourced calls the origin turn is the previous one, so the call's
+ * own request would select the wrong turn), else the call's request.
+ */
+export function turnBadgeRequestId(call: ToolCall): string {
+  return call.originRequestId || call.requestId;
+}
+
+/**
  * Thread key a call belongs to: an explicit agent id or subagent marker wins,
  * then a known origin turn is the main thread, then an origin-less call is
  * attributed through its request's turn, else it stays unknown.
@@ -204,10 +213,11 @@ function CallBlock({
   const turn = effectiveTurn(call, turns);
   const resultTurn = turnOfRequest(turns, call.resultRequestId);
   const name = call.orphan || !call.toolName ? t('未知工具调用') : call.toolName;
+  const badgeRequestId = turnBadgeRequestId(call);
   const turnBadge =
     turn > 0 ? (
-      onOpenRequest && call.requestId ? (
-        <Button type="link" size="small" onClick={() => onOpenRequest(call.requestId)} style={{ paddingInline: 4, fontFamily: 'monospace' }}>
+      onOpenRequest && badgeRequestId ? (
+        <Button type="link" size="small" onClick={() => onOpenRequest(badgeRequestId)} style={{ paddingInline: 4, fontFamily: 'monospace' }}>
           {`T${turn}`}
         </Button>
       ) : (

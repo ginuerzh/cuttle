@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ConversationTurn, ToolCall, ToolCallsResponse } from '../api/types';
 import { setActiveLang, translateFor } from '../i18n';
-import { ToolChain, gapLabel, groupToolCalls } from './ToolChain';
+import { ToolChain, gapLabel, groupToolCalls, turnBadgeRequestId } from './ToolChain';
 
 setActiveLang('zh-CN');
 
@@ -277,6 +277,23 @@ describe('ToolChain calls', () => {
       <ToolChain data={data({ truncatedCalls: true })} turns={turns} />,
     );
     expect(html).toContain('工具调用超过上限，仅显示前 1 条');
+  });
+});
+
+describe('turn badge link target', () => {
+  it('links to the origin request for a request-sourced call in the previous turn', () => {
+    const requestSourced = call({
+      requestId: 'req-2',
+      originTurn: 1,
+      originRequestId: 'req-1',
+      resultRequestId: 'req-2',
+    });
+    expect(turnBadgeRequestId(requestSourced)).toBe('req-1');
+  });
+
+  it('falls back to the call request when there is no origin request id', () => {
+    expect(turnBadgeRequestId(call({ requestId: 'req-2', originTurn: 0 }))).toBe('req-2');
+    expect(turnBadgeRequestId(call({ requestId: 'req-2', originTurn: 0, originRequestId: '' }))).toBe('req-2');
   });
 });
 
