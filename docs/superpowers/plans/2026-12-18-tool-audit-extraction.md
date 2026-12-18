@@ -57,12 +57,12 @@
 - [ ] **Step 5: Commit** `feat(config): add stats.toolAudit switch and wire to rewriter options`.
 
 **Implementation record — Task 1**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `02fecc7c`
+- Files changed: internal/config/config.go, internal/config/config_test.go, internal/rewriter/rewriter.go, internal/gateway/build.go
+- Tests/commands + results: `GOWORK=off go test ./internal/config -run ToolAudit -count=1` RED (undefined ToolAuditValue) → GREEN; `GOWORK=off go test ./internal/config ./internal/gateway ./internal/rewriter -count=1` PASS; `GOWORK=off go build ./...` PASS
+- Review findings/fixes: none
+- Deferred/limitations: no test-side call sites needed updating (buildVariantHop/registerRewriter only called from build.go)
 
 ---
 

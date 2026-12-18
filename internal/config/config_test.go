@@ -2739,3 +2739,24 @@ func TestStatsConversationTitleConfig(t *testing.T) {
 		t.Fatal("parsed conversationTitle: true, got false")
 	}
 }
+
+func TestStatsToolAuditConfig(t *testing.T) {
+	var def Stats
+	if !def.ToolAuditValue() {
+		t.Fatal("default ToolAuditValue = false, want true")
+	}
+	var cfg Config
+	if err := yaml.Unmarshal([]byte("stats:\n  toolAudit: false\n"), &cfg); err != nil {
+		t.Fatalf("yaml.Unmarshal false: %v", err)
+	}
+	if cfg.Stats.ToolAuditValue() {
+		t.Fatal("parsed toolAudit: false, got true")
+	}
+	var cfgTrue Config
+	if err := yaml.Unmarshal([]byte("stats:\n  toolAudit: true\n"), &cfgTrue); err != nil {
+		t.Fatalf("yaml.Unmarshal true: %v", err)
+	}
+	if !cfgTrue.Stats.ToolAuditValue() {
+		t.Fatal("parsed toolAudit: true, got false")
+	}
+}

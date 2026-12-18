@@ -54,9 +54,11 @@ type Options struct {
 	DropStopSequences bool
 	// ConversationTitle enables redacted first-turn user title extraction.
 	ConversationTitle bool
-	Sink              Sink
-	Capture           *capture.Manager
-	Logger            logger.Logger
+	// ToolAudit enables structured tool-call and audit-fact extraction.
+	ToolAudit bool
+	Sink      Sink
+	Capture   *capture.Manager
+	Logger    logger.Logger
 }
 
 // Rewriter is an in-process core/rewriter.Rewriter backed by an engine.
