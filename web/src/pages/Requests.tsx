@@ -33,6 +33,7 @@ import {
   getConversations,
   getRequests,
   getSeries,
+  getToolCalls,
   listCaptureRules,
   listGatewayKeys,
 } from '../api/client';
@@ -52,6 +53,7 @@ import type {
   SeriesResponse,
   SessionChartMetric,
   TimeRange,
+  ToolCallsResponse,
 } from '../api/types';
 import { BreakdownPanel } from '../components/BreakdownPanel';
 import { ConversationCurve } from '../components/ConversationCurve';
@@ -63,6 +65,7 @@ import { ListCard } from '../components/ListCard';
 import { ListPage } from '../components/ListPage';
 import { RequestDetailDrawer } from '../components/RequestDetail';
 import { SessionChart } from '../components/SessionChart';
+import { ToolChain } from '../components/ToolChain';
 import { TruncatedHint } from '../components/statusIcons';
 import { useIsMobile } from '../components/useIsMobile';
 import { bucketFor } from '../charts/sessionBars';
@@ -250,6 +253,11 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [ungroupedCount, setUngroupedCount] = useState(0);
   const [convDetail, setConvDetail] = useState<ConversationDetail | null>(null);
   const [convLoading, setConvLoading] = useState(false);
+  const [convMode, setConvMode] = useState<'turns' | 'tools'>('turns');
+  const [toolCalls, setToolCalls] = useState<ToolCallsResponse | null>(null);
+  const [toolLoading, setToolLoading] = useState(false);
+  const [toolFailed, setToolFailed] = useState(false);
+  const [toolReload, setToolReload] = useState(0);
   const conversationIdRef = useRef(conversationId);
   conversationIdRef.current = conversationId;
   const prevConversationIdRef = useRef(conversationId);
@@ -517,11 +525,18 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     if (!conversationId) {
       loadedConvIdRef.current = '';
       setConvDetail(null);
+      setConvMode('turns');
+      setToolCalls(null);
+      setToolFailed(false);
+      setToolLoading(false);
       return;
     }
     const switched = loadedConvIdRef.current !== conversationId;
     if (switched) {
       setConvDetail(null);
+      setToolCalls(null);
+      setToolFailed(false);
+      setToolLoading(false);
     }
     let active = true;
     setConvLoading(true);
@@ -548,6 +563,30 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       active = false;
     };
   }, [conversationId, chartWindow, tick]);
+
+  useEffect(() => {
+    if (!conversationId || convMode !== 'tools') return;
+    let active = true;
+    setToolLoading(true);
+    setToolFailed(false);
+    void getToolCalls(conversationId, 1000)
+      .then((data) => {
+        if (!active) return;
+        setToolCalls(data);
+        setToolFailed(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setToolCalls(null);
+        setToolFailed(true);
+      })
+      .finally(() => {
+        if (active) setToolLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversationId, convMode, tick, toolReload]);
 
   // Switching to latency on an already-loaded window fetches only the latency
   // series (never re-querying requests or breakdown). Switching among
@@ -1090,20 +1129,47 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
               {convDetail?.title ? (
                 <Tag style={{ fontFamily: 'monospace' }}>{shortConversationId(conversationId)}</Tag>
               ) : null}
+              <Segmented
+                size="small"
+                value={convMode}
+                onChange={(val) => setConvMode(val as 'turns' | 'tools')}
+                options={[
+                  { value: 'turns', label: t('对话') },
+                  { value: 'tools', label: t('工具链') },
+                ]}
+              />
             </Space>
-            <ConversationCurve
+            {convMode === 'turns' ? (
+              <ConversationCurve
+                turns={convDetail?.turnsList ?? []}
+                truncatedTurns={convDetail?.truncatedTurns}
+                selectedRequestId={selected?.requestId}
+                onSelectTurn={(reqId) => {
+                  const turn = convDetail?.turnsList.find((item) => item.requestId === reqId);
+                  if (!turn) return;
+                  setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+                }}
+              />
+            ) : null}
+          </div>
+
+          {convMode === 'tools' ? (
+            <ToolChain
+              data={toolCalls}
               turns={convDetail?.turnsList ?? []}
-              truncatedTurns={convDetail?.truncatedTurns}
-              selectedRequestId={selected?.requestId}
-              onSelectTurn={(reqId) => {
-                const turn = convDetail?.turnsList.find((item) => item.requestId === reqId);
+              loading={toolLoading}
+              failed={toolFailed}
+              onRetry={() => setToolReload((n) => n + 1)}
+              onOpenRequest={(rid) => {
+                const turn = convDetail?.turnsList.find((item) => item.requestId === rid);
                 if (!turn) return;
                 setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
               }}
             />
-          </div>
+          ) : null}
 
-          {(convDetail?.turnsList ?? []).map((turn) => {
+          {convMode === 'turns'
+            ? (convDetail?.turnsList ?? []).map((turn) => {
             const failed = turn.status >= 400 || !!turn.error;
             const nodeLabel = turn.nodeName || turn.node || '';
             const providerLabel = turn.providerName || turn.provider || '';
@@ -1131,8 +1197,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                 onClick={() => setSelected(turnToRequestRow(turn, conversationId, convDetail?.title))}
               />
             );
-          })}
-          {!convLoading && (!convDetail || convDetail.turnsList.length === 0) ? (
+          })
+            : null}
+          {convMode === 'turns' && !convLoading && (!convDetail || convDetail.turnsList.length === 0) ? (
             <Typography.Text type="secondary">{t('暂无轮次数据')}</Typography.Text>
           ) : null}
         </>

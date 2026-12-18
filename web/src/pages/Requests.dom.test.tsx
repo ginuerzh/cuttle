@@ -2,7 +2,7 @@
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BreakdownResponse, ConfigResponse } from '../api/types';
+import type { BreakdownResponse, ConfigResponse, ConversationDetail, ToolCallsResponse } from '../api/types';
 
 const emptyBreakdown: BreakdownResponse = {
   groupBy: 'node',
@@ -70,6 +70,27 @@ vi.mock('../api/client', () => ({
     compactions: 1,
     turnsList: [],
   })),
+  getToolCalls: vi.fn(async () => ({
+    calls: [
+      {
+        callId: 'call-1',
+        requestId: 'turn-req-2',
+        toolName: 'read_file',
+        arguments: '{"path":"a.sql"}',
+        resultRequestId: 'turn-req-2',
+        ts: '2026-12-11T10:15:00Z',
+        originTurn: 2,
+        originRequestId: 'turn-req-2',
+      },
+    ],
+    truncatedCalls: false,
+    completeness: {
+      verdict: 'gapped',
+      gaps: [{ kind: 'audit_off', turn: 2, requestId: 'turn-req-2' }],
+      caveats: [],
+    },
+    evidence: { turns: 2, captured: 2, bodyCaptured: 2, headerOnly: 0, missing: 0, legacy: 0, sseFirstLast: 0, truncated: 0 },
+  })),
   getBreakdown: vi.fn(async () => emptyBreakdown),
   getSeries: vi.fn(async () => ({ bucket: '2m0s', points: [] })),
   getAlerts: vi.fn(async () => []),
@@ -89,7 +110,7 @@ vi.mock('../api/client', () => ({
   ]),
 }));
 
-import { createCaptureRule, getBreakdown, getConversationDetail, getConversations, getRequest, getRequests, getSeries } from '../api/client';
+import { createCaptureRule, getBreakdown, getConversationDetail, getConversations, getRequest, getRequests, getSeries, getToolCalls } from '../api/client';
 import { RequestsPage } from './Requests';
 import { setActiveLang } from '../i18n';
 
@@ -104,6 +125,7 @@ const createCaptureMock = vi.mocked(createCaptureRule);
 const getConversationsMock = vi.mocked(getConversations);
 const getConversationDetailMock = vi.mocked(getConversationDetail);
 const getRequestMock = vi.mocked(getRequest);
+const getToolCallsMock = vi.mocked(getToolCalls);
 
 const config = {
   gateway: { listen: ':8787' },
@@ -536,5 +558,198 @@ describe('RequestsPage conversations view and focus mode', () => {
 
     expect(window.location.search).not.toContain('conversation=');
     expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeNull();
+  });
+});
+
+// Mutable failure toggle for the getToolCalls mock below (armToolCalls reads it).
+const toolCallsState = { fail: false };
+
+function toolCallsPayload(): ToolCallsResponse {
+  return {
+    calls: [
+      {
+        callId: 'call-1',
+        requestId: 'turn-req-2',
+        conversationId: 'conv-1',
+        toolName: 'read_file',
+        arguments: '{"path":"a.sql"}',
+        result: 'file contents',
+        resultRequestId: 'turn-req-2',
+        ts: '2026-12-11T10:15:00Z',
+        originTurn: 2,
+        originRequestId: 'turn-req-2',
+      },
+    ],
+    truncatedCalls: false,
+    completeness: {
+      verdict: 'gapped',
+      gaps: [{ kind: 'audit_off', turn: 2, requestId: 'turn-req-2' }],
+      caveats: [],
+    },
+    evidence: { turns: 2, captured: 2, bodyCaptured: 2, headerOnly: 0, missing: 0, legacy: 0, sseFirstLast: 0, truncated: 0 },
+  } as unknown as ToolCallsResponse;
+}
+
+// (Re)arm the getToolCalls mock; the failure toggle is reset in beforeEach.
+function armToolCalls() {
+  getToolCallsMock.mockImplementation(async () => {
+    if (toolCallsState.fail) throw new Error('tool calls offline');
+    return toolCallsPayload();
+  });
+}
+
+function focusDetail(): ConversationDetail {
+  return {
+    conversationId: 'conv-1',
+    title: 'Fix SQLite lock',
+    firstTs: '2026-12-11T10:00:00Z',
+    lastTs: '2026-12-11T10:15:00Z',
+    turns: 2,
+    mainTurns: 2,
+    subagentTurns: 0,
+    errors: 0,
+    retries: 0,
+    truncated: 0,
+    inputTokens: 52000,
+    outputTokens: 900,
+    cachedTokens: 14000,
+    cacheHitRate: 0.27,
+    peakInput: 40000,
+    distinctNodes: 1,
+    compactions: 1,
+    turnsList: [
+      {
+        turn: 1,
+        requestId: 'turn-req-1',
+        ts: '2026-12-11T10:00:00Z',
+        status: 200,
+        durationMs: 1100,
+        inputTokens: 40000,
+        outputTokens: 500,
+        cachedTokens: 10000,
+        inWindow: false,
+      } as unknown as ConversationDetail['turnsList'][number],
+      {
+        turn: 2,
+        requestId: 'turn-req-2',
+        ts: '2026-12-11T10:15:00Z',
+        status: 200,
+        durationMs: 900,
+        inputTokens: 12000,
+        outputTokens: 400,
+        cachedTokens: 4000,
+        compactionDrop: true,
+        inWindow: true,
+      } as unknown as ConversationDetail['turnsList'][number],
+    ],
+  } as unknown as ConversationDetail;
+}
+
+function segmentedItem(container: ParentNode, label: string, scope?: Element | null): HTMLElement {
+  const root: ParentNode = scope ?? container;
+  const items = Array.from(root.querySelectorAll<HTMLElement>('.ant-segmented-item'));
+  const hit = items.find((el) => (el.textContent ?? '').replace(/\s+/g, '') === label.replace(/\s+/g, ''));
+  if (!hit) {
+    throw new Error(`segmented item ${label} not found; have ${items.map((el) => el.textContent).join('|')}`);
+  }
+  return hit;
+}
+
+async function renderFocus() {
+  window.history.replaceState(null, '', '/?view=conversations&conversation=conv-1');
+  getConversationDetailMock.mockResolvedValue(focusDetail());
+  armToolCalls();
+  const rendered = render(<RequestsPage config={config} />);
+  await settle();
+  await settle();
+  return rendered;
+}
+
+describe('RequestsPage tool-chain mode', () => {
+  beforeEach(() => {
+    resetEnv();
+    toolCallsState.fail = false;
+  });
+
+  it('fetches tool calls on switching to 工具链, renders banner/call, hides turn list, and switches back', async () => {
+    const { container } = await renderFocus();
+
+    expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeTruthy();
+    expect(container.textContent).toContain('Fix SQLite lock');
+    // Turns mode is the default: turn list visible, no tool fetch yet.
+    expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeTruthy();
+    expect(getToolCallsMock).not.toHaveBeenCalled();
+
+    click(segmentedItem(container, '工具链'));
+    await settle();
+    await settle();
+
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    expect(container.textContent).toContain('工具链不完整');
+    expect(container.textContent).toContain('read_file');
+    expect(container.textContent).toContain('审计已关闭');
+    // Turn list / curve hidden in tools mode.
+    expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeNull();
+
+    click(segmentedItem(container, '对话'));
+    await settle();
+
+    expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('read_file');
+  });
+
+  it('opens the turn request detail from a tool-chain gap link', async () => {
+    const { container } = await renderFocus();
+    click(segmentedItem(container, '工具链'));
+    await settle();
+    await settle();
+
+    const gapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('审计已关闭'),
+    ) as HTMLButtonElement | undefined;
+    expect(gapBtn).toBeTruthy();
+    click(gapBtn!);
+    await settle();
+
+    expect(getRequestMock).toHaveBeenCalledWith('turn-req-2');
+  });
+
+  it('shows failed state on getToolCalls error and 重试 refetches successfully', async () => {
+    toolCallsState.fail = true;
+    const { container: box } = await renderFocus();
+
+    click(segmentedItem(box, '工具链'));
+    await settle();
+    await settle();
+
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    expect(box.textContent).toContain('工具调用加载失败');
+
+    // Heal the backend, then retry: a second fetch returns the call.
+    toolCallsState.fail = false;
+    const callsBefore = getToolCallsMock.mock.calls.length;
+    click(buttonByText(box, '重试'));
+    await settle();
+    await settle();
+
+    expect(getToolCallsMock.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(box.textContent).toContain('read_file');
+    expect(box.textContent).not.toContain('工具调用加载失败');
+  });
+
+  it('refresh (tick) refetches tool calls while in tools mode', async () => {
+    const { container } = await renderFocus();
+    click(segmentedItem(container, '工具链'));
+    await settle();
+    await settle();
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    const before = getToolCallsMock.mock.calls.length;
+
+    click(container.querySelector('button[aria-label="刷新"]') as HTMLButtonElement);
+    await settle();
+    await settle();
+
+    expect(getToolCallsMock.mock.calls.length).toBeGreaterThan(before);
+    expect(getToolCallsMock).toHaveBeenLastCalledWith('conv-1', 1000);
   });
 });
