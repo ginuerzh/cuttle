@@ -76,6 +76,35 @@ func TestFactsConversationTitle(t *testing.T) {
 	}
 }
 
+func TestAddToolAuditStatePrecedence(t *testing.T) {
+	tests := []struct {
+		name string
+		adds []string
+		want string
+	}{
+		{"off then ok", []string{toolaudit.AuditStateOff, toolaudit.AuditStateOK}, toolaudit.AuditStateOK},
+		{"ok then off", []string{toolaudit.AuditStateOK, toolaudit.AuditStateOff}, toolaudit.AuditStateOK},
+		{"ok then skipped", []string{toolaudit.AuditStateOK, toolaudit.AuditStateSkipped}, toolaudit.AuditStateOK},
+		{"empty ignored", []string{""}, toolaudit.AuditStateUnknown},
+		{"empty after ok", []string{toolaudit.AuditStateOK, ""}, toolaudit.AuditStateOK},
+		{"skipped then off", []string{toolaudit.AuditStateSkipped, toolaudit.AuditStateOff}, toolaudit.AuditStateSkipped},
+		{"off then skipped", []string{toolaudit.AuditStateOff, toolaudit.AuditStateSkipped}, toolaudit.AuditStateSkipped},
+		{"unavailable then off", []string{toolaudit.AuditStateUnavailable, toolaudit.AuditStateOff}, toolaudit.AuditStateOff},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := NewFacts()
+			for _, s := range tc.adds {
+				f.AddToolAuditState("s1", s)
+			}
+			fact, _ := f.Take("s1")
+			if fact.ToolAuditState != tc.want {
+				t.Fatalf("ToolAuditState = %q, want %q", fact.ToolAuditState, tc.want)
+			}
+		})
+	}
+}
+
 func TestFactsToolAuditMergeAndSets(t *testing.T) {
 	f := NewFacts()
 	f.AddToolAudit("s1", toolaudit.Facts{

@@ -33,6 +33,10 @@ func buildToolCallRows(req Request, fact Fact) []builtToolCall {
 		}
 		name, _ := toolaudit.TruncateBytes(c.ToolName, toolaudit.MaxToolNameBytes)
 		args, argsTrunc := toolaudit.TruncateBytes(c.Arguments, toolaudit.MaxArgumentsBytes)
+		source := "request"
+		if c.FromResponse {
+			source = "response"
+		}
 		row := ToolCall{
 			Scope:              scope,
 			CallID:             c.CallID,
@@ -43,6 +47,7 @@ func buildToolCallRows(req Request, fact Fact) []builtToolCall {
 			Arguments:          args,
 			ArgumentsTruncated: argsTrunc,
 			Pairing:            c.Pairing,
+			Source:             source,
 			TS:                 req.TS,
 		}
 		b := builtToolCall{row: row, hasCall: true}
@@ -76,6 +81,7 @@ func buildToolCallRows(req Request, fact Fact) []builtToolCall {
 				ResultTruncated: resTrunc,
 				ResultRequestID: req.ID,
 				IsError:         r.IsError,
+				Source:          "request",
 				TS:              req.TS,
 			},
 			hasResult: true,

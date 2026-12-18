@@ -17,6 +17,7 @@ import {
   getBreakdown,
   getSeries,
   getSubagentHealth,
+  getToolCalls,
   getTopologyPositions,
   listCaptureRules,
   putStatsCapture,
@@ -488,4 +489,41 @@ it('passes metric and quality filters to getSeries and getBreakdown', async () =
   expect(urls[1]).toContain('compare=1');
   expect(urls[1]).toContain('finish=stop');
   expect(urls[1]).toContain('early=1');
+});
+
+it('requests tool calls with the URL-encoded conversation and limit', async () => {
+  vi.stubGlobal('document', { cookie: '' });
+  const fetchMock = vi.fn(async () =>
+    new Response(JSON.stringify({ calls: [], truncatedCalls: false }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(getToolCalls('conv 1', 1000)).resolves.toMatchObject({ calls: [], truncatedCalls: false });
+
+  const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
+  expect(url).toBe('/api/stats/tool-calls?conversation=conv+1&limit=1000');
+});
+
+it('omits the limit when unset and normalizes missing calls', async () => {
+  vi.stubGlobal('document', { cookie: '' });
+  const fetchMock = vi.fn(async () =>
+    new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(getToolCalls('conv-1')).resolves.toMatchObject({
+    calls: [],
+    truncatedCalls: false,
+    completeness: undefined,
+    evidence: undefined,
+  });
+
+  const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
+  expect(url).toBe('/api/stats/tool-calls?conversation=conv-1');
 });

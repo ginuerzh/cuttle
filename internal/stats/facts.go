@@ -38,6 +38,7 @@ type Fact struct {
 
 	ToolCalls        []toolaudit.Call
 	ToolResults      []toolaudit.Result
+	ToolAuditState   string
 	GenParams        string
 	ContentCounts    string
 	SystemSHA256     string
@@ -310,6 +311,38 @@ func (f *Facts) AddToolAudit(sid string, af toolaudit.Facts) {
 	if af.SystemSHA256 != "" {
 		fact.SystemSHA256 = af.SystemSHA256
 		fact.SystemTokens = af.SystemTokens
+	}
+	fact.Updated = time.Now()
+	f.m[sid] = fact
+}
+
+// auditStateRank orders tool-audit states by precedence: a state backed by an
+// actual audit run outranks one where the audit was not attempted.
+func auditStateRank(state string) int {
+	switch state {
+	case toolaudit.AuditStateOK:
+		return 3
+	case toolaudit.AuditStateSkipped:
+		return 2
+	case toolaudit.AuditStateOff:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// AddToolAuditState records sid's tool-audit state, keeping the higher-ranked
+// state (ok > skipped > off > unavailable). Empty state is ignored.
+func (f *Facts) AddToolAuditState(sid, state string) {
+	if f == nil || sid == "" || state == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fact := f.m[sid]
+	if auditStateRank(state) > auditStateRank(fact.ToolAuditState) {
+		fact.ToolAuditState = state
 	}
 	fact.Updated = time.Now()
 	f.m[sid] = fact

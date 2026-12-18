@@ -150,6 +150,48 @@ describe('RequestDetail', () => {
   });
 });
 
+describe('RequestDetail capture markers', () => {
+  it('shows the capture origin and SSE retention when present', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:sample',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+            captureOrigin: 'rule',
+            sseRetention: 'first_last',
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain('捕获来源');
+    expect(html).toContain('rule');
+    expect(html).toContain('SSE 留存');
+    expect(html).toContain('first_last');
+  });
+
+  it('hides the capture markers when they are absent or empty', () => {
+    const html = renderToStaticMarkup(
+      <RequestDetail
+        request={{
+          ...base,
+          capture: {
+            reason: 'mode:header',
+            createdAt: '2026-11-06T00:00:00Z',
+            sseEvents: 0,
+          },
+        }}
+      />,
+    );
+
+    expect(html).not.toContain('捕获来源');
+    expect(html).not.toContain('SSE 留存');
+  });
+});
+
 describe('RequestDetail header pairs', () => {
   it('collapses both directions and hides their values', () => {
     const html = renderToStaticMarkup(

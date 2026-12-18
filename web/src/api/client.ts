@@ -1,4 +1,4 @@
-import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, ConversationDetail, ConversationListResult, ConversationSort, SeriesResponse, SessionChartMetric, SubagentHealthRow, TopologyPosition } from './types';
+import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, ConversationDetail, ConversationListResult, ConversationSort, SeriesResponse, SessionChartMetric, SubagentHealthRow, ToolCallsResponse, TopologyPosition } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -443,6 +443,18 @@ export function getConversations(q: ConversationsQuery): Promise<ConversationLis
   return request<ConversationListResult>('GET', `/api/stats/conversations?${params.toString()}`).then((res) => ({
     conversations: res?.conversations ?? [],
     ungroupedCount: res?.ungroupedCount ?? 0,
+  }));
+}
+
+/** One conversation's tool chain: attributed calls, completeness and evidence. */
+export function getToolCalls(conversationId: string, limit?: number): Promise<ToolCallsResponse> {
+  const params = new URLSearchParams({ conversation: conversationId });
+  if (limit != null) params.set('limit', String(limit));
+  return request<ToolCallsResponse>('GET', `/api/stats/tool-calls?${params.toString()}`).then((res) => ({
+    calls: res?.calls ?? [],
+    truncatedCalls: res?.truncatedCalls ?? false,
+    completeness: res?.completeness,
+    evidence: res?.evidence,
   }));
 }
 

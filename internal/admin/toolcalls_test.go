@@ -54,14 +54,26 @@ func TestToolCallsEndpoint(t *testing.T) {
 		t.Fatalf("unknown conversation = %d: %s", code, b)
 	}
 	var empty struct {
-		Calls          []stats.ToolCall `json:"calls"`
-		TruncatedCalls bool             `json:"truncatedCalls"`
+		Calls          []stats.ToolCall             `json:"calls"`
+		TruncatedCalls bool                         `json:"truncatedCalls"`
+		Completeness   *stats.ToolAuditCompleteness `json:"completeness"`
+		Evidence       *stats.ToolAuditEvidence     `json:"evidence"`
 	}
 	if err := json.Unmarshal(b, &empty); err != nil {
 		t.Fatalf("decode %s: %v", b, err)
 	}
 	if empty.Calls == nil || len(empty.Calls) != 0 || empty.TruncatedCalls {
 		t.Fatalf("unknown conversation payload = %s", b)
+	}
+	if empty.Completeness == nil || empty.Completeness.Verdict != "unknown" ||
+		empty.Completeness.Gaps == nil || len(empty.Completeness.Gaps) != 0 {
+		t.Fatalf("unknown conversation completeness = %s", b)
+	}
+	if empty.Evidence == nil || *empty.Evidence != (stats.ToolAuditEvidence{}) {
+		t.Fatalf("unknown conversation evidence = %s", b)
+	}
+	if !strings.Contains(string(b), `"gaps":[]`) || !strings.Contains(string(b), `"calls":[]`) {
+		t.Fatalf("unknown conversation arrays = %s", b)
 	}
 
 	code, b = get("/api/stats/tool-calls?conversation=conv1&limit=2")
@@ -89,6 +101,9 @@ func TestToolCallsEndpoint(t *testing.T) {
 	if len(got.Calls) != 1 || got.Calls[0].CallID != "c3" {
 		t.Fatalf("request payload = %s", b)
 	}
+	if strings.Contains(string(b), `"completeness"`) || strings.Contains(string(b), `"evidence"`) {
+		t.Fatalf("request payload must omit completeness/evidence: %s", b)
+	}
 
 	code, b = get("/api/stats/tool-calls?conversation=conv1&limit=5000")
 	if code != http.StatusOK {
@@ -105,6 +120,69 @@ func TestToolCallsEndpoint(t *testing.T) {
 	}
 }
 
+func TestToolCallsConversationCompleteness(t *testing.T) {
+	_, rel, _, ts := newTestAdmin(t)
+	ctx := context.Background()
+	base := time.Now().Add(-time.Hour).Truncate(time.Second)
+
+	for _, row := range []stats.Request{
+		{ID: "cr1", SID: "cr1", TS: base, Provider: "p1", Status: 200, ConversationID: "conv-complete", ToolAuditState: "ok", FinishReason: "tool_calls"},
+		{ID: "cr2", SID: "cr2", TS: base.Add(time.Minute), Provider: "p1", Status: 200, ConversationID: "conv-complete", ToolAuditState: "ok"},
+	} {
+		if err := rel.store.Insert(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rel.store.PutToolCalls(ctx, []stats.ToolCall{
+		{Scope: "conv-complete", CallID: "cc1", RequestID: "cr1", ConversationID: "conv-complete", ToolName: "bash", Source: "response", Result: "done", ResultRequestID: "cr2", TS: base},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	client, _ := login(t, ts.URL)
+	resp := doJSON(t, client, http.MethodGet, ts.URL+"/api/stats/tool-calls?conversation=conv-complete", "", "")
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("conversation = %d: %s", resp.StatusCode, b)
+	}
+	var got struct {
+		Calls          []stats.ToolChainCall        `json:"calls"`
+		TruncatedCalls bool                         `json:"truncatedCalls"`
+		Completeness   *stats.ToolAuditCompleteness `json:"completeness"`
+		Evidence       *stats.ToolAuditEvidence     `json:"evidence"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("decode %s: %v", b, err)
+	}
+	if got.Completeness == nil || got.Completeness.Verdict != "complete" {
+		t.Fatalf("completeness = %s", b)
+	}
+	if got.Completeness.Gaps == nil || len(got.Completeness.Gaps) != 0 || !strings.Contains(string(b), `"gaps":[]`) {
+		t.Fatalf("gaps = %s", b)
+	}
+	if got.Evidence == nil || got.Evidence.Turns != 2 || got.Evidence.Missing != 2 {
+		t.Fatalf("evidence = %s", b)
+	}
+	if len(got.Calls) != 1 || got.Calls[0].CallID != "cc1" || got.Calls[0].Source != "response" || got.Calls[0].OriginTurn != 1 || got.Calls[0].OriginRequestID != "cr1" {
+		t.Fatalf("calls = %s", b)
+	}
+	if !strings.Contains(string(b), `"evidence"`) || !strings.Contains(string(b), `"originTurn":1`) || !strings.Contains(string(b), `"source":"response"`) {
+		t.Fatalf("raw payload = %s", b)
+	}
+	// Embedded ToolCall JSON stays flat: decoding into []ToolCall also works.
+	var flat []stats.ToolCall
+	var raw struct {
+		Calls []stats.ToolCall `json:"calls"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf("decode flat %s: %v", b, err)
+	}
+	flat = raw.Calls
+	if len(flat) != 1 || flat[0].CallID != "cc1" || flat[0].Source != "response" {
+		t.Fatalf("flat calls = %+v", flat)
+	}
+}
+
 func TestRequestDetailAuditFields(t *testing.T) {
 	_, rel, _, ts := newTestAdmin(t)
 	ctx := context.Background()
@@ -113,7 +191,7 @@ func TestRequestDetailAuditFields(t *testing.T) {
 		ID: "req-audit", SID: "req-audit", TS: time.Now().UTC(), Node: "n1", Provider: "p1",
 		Status: 200, CacheWriteTokens: 3, ReasoningTokens: 4,
 		GenParams: `{"maxTokens":9}`, ContentCounts: `{"textBlocks":2}`,
-		SystemSHA256: "deadbeef", SystemTokens: 7,
+		SystemSHA256: "deadbeef", SystemTokens: 7, ToolAuditState: "ok",
 	}
 	if err := rel.store.Insert(ctx, row); err != nil {
 		t.Fatal(err)
@@ -129,12 +207,12 @@ func TestRequestDetailAuditFields(t *testing.T) {
 	if err := json.Unmarshal(b, &detail); err != nil {
 		t.Fatalf("decode %s: %v", b, err)
 	}
-	for _, key := range []string{"cacheWriteTokens", "reasoningTokens", "genParams", "contentCounts", "systemSha256", "systemTokens"} {
+	for _, key := range []string{"cacheWriteTokens", "reasoningTokens", "genParams", "contentCounts", "systemSha256", "systemTokens", "auditState"} {
 		if _, ok := detail[key]; !ok {
 			t.Fatalf("detail missing %q: %s", key, b)
 		}
 	}
-	if detail["genParams"] != `{"maxTokens":9}` || detail["systemSha256"] != "deadbeef" {
+	if detail["genParams"] != `{"maxTokens":9}` || detail["systemSha256"] != "deadbeef" || detail["auditState"] != "ok" {
 		t.Fatalf("detail values = %v", detail)
 	}
 
@@ -143,7 +221,7 @@ func TestRequestDetailAuditFields(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("list = %d: %s", resp.StatusCode, b)
 	}
-	if strings.Contains(string(b), "genParams") || strings.Contains(string(b), "systemSha256") {
+	if strings.Contains(string(b), "genParams") || strings.Contains(string(b), "systemSha256") || strings.Contains(string(b), "auditState") {
 		t.Fatalf("list leaked audit fields: %s", b)
 	}
 }

@@ -7,24 +7,29 @@ import (
 
 // ToolCall is one extracted tool invocation stored in request_tool_calls.
 type ToolCall struct {
-	Scope              string    `json:"-"`
-	CallID             string    `json:"callId"`
-	RequestID          string    `json:"requestId"`
-	ConversationID     string    `json:"conversationId,omitempty"`
-	AgentID            string    `json:"agentId,omitempty"`
-	ToolName           string    `json:"toolName"`
-	Arguments          string    `json:"arguments,omitempty"`
-	ArgumentsTruncated bool      `json:"argumentsTruncated,omitempty"`
-	Result             string    `json:"result,omitempty"`
-	ResultTruncated    bool      `json:"resultTruncated,omitempty"`
-	ResultRequestID    string    `json:"resultRequestId,omitempty"`
-	IsError            bool      `json:"isError,omitempty"`
-	Pairing            string    `json:"pairing,omitempty"`
-	TS                 time.Time `json:"ts"`
+	Scope              string `json:"-"`
+	CallID             string `json:"callId"`
+	RequestID          string `json:"requestId"`
+	ConversationID     string `json:"conversationId,omitempty"`
+	AgentID            string `json:"agentId,omitempty"`
+	ToolName           string `json:"toolName"`
+	Arguments          string `json:"arguments,omitempty"`
+	ArgumentsTruncated bool   `json:"argumentsTruncated,omitempty"`
+	Result             string `json:"result,omitempty"`
+	ResultTruncated    bool   `json:"resultTruncated,omitempty"`
+	ResultRequestID    string `json:"resultRequestId,omitempty"`
+	IsError            bool   `json:"isError,omitempty"`
+	Pairing            string `json:"pairing,omitempty"`
+	// Source is the call provenance: "response" when the call was extracted
+	// from the response, "request" when it arrived in the request, and ""
+	// for legacy rows written before the column existed.
+	Source string    `json:"source,omitempty"`
+	TS     time.Time `json:"ts"`
 }
 
 // PutToolCalls upserts tool-call rows. The first observation wins for the call
-// identity fields; a later observation fills in the result when it was absent.
+// identity fields and the source provenance; a later observation fills in the
+// result when it was absent.
 func (s *Store) PutToolCalls(ctx context.Context, calls []ToolCall) error {
 	if len(calls) == 0 {
 		return nil
@@ -41,8 +46,8 @@ func (s *Store) PutToolCalls(ctx context.Context, calls []ToolCall) error {
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO request_tool_calls
 			(scope, call_id, request_id, conversation_id, agent_id, tool_name, arguments,
-			 arguments_truncated, result, result_truncated, result_request_id, is_error, pairing, ts)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 arguments_truncated, result, result_truncated, result_request_id, is_error, pairing, source, ts)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(scope, call_id) DO UPDATE SET
 				tool_name = CASE WHEN request_tool_calls.tool_name = '' THEN excluded.tool_name ELSE request_tool_calls.tool_name END,
 				arguments = CASE WHEN request_tool_calls.arguments = '' THEN excluded.arguments ELSE request_tool_calls.arguments END,
@@ -54,7 +59,7 @@ func (s *Store) PutToolCalls(ctx context.Context, calls []ToolCall) error {
 				is_error = CASE WHEN request_tool_calls.result_request_id = '' AND excluded.result_request_id != '' THEN excluded.is_error ELSE request_tool_calls.is_error END`,
 			c.Scope, c.CallID, c.RequestID, c.ConversationID, c.AgentID, c.ToolName, c.Arguments,
 			boolInt(c.ArgumentsTruncated), c.Result, boolInt(c.ResultTruncated), c.ResultRequestID,
-			boolInt(c.IsError), c.Pairing, ts.UnixMilli()); err != nil {
+			boolInt(c.IsError), c.Pairing, c.Source, ts.UnixMilli()); err != nil {
 			return err
 		}
 	}
@@ -77,7 +82,7 @@ func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT scope, call_id, request_id, conversation_id, agent_id,
 		tool_name, arguments, arguments_truncated, result, result_truncated, result_request_id,
-		is_error, pairing, ts FROM request_tool_calls `+where+` LIMIT ?`, arg, limit+1)
+		is_error, pairing, source, ts FROM request_tool_calls `+where+` LIMIT ?`, arg, limit+1)
 	if err != nil {
 		return nil, false, err
 	}
@@ -90,7 +95,7 @@ func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit
 		var ts int64
 		if err := rows.Scan(&c.Scope, &c.CallID, &c.RequestID, &c.ConversationID, &c.AgentID,
 			&c.ToolName, &c.Arguments, &argsTrunc, &c.Result, &resTrunc, &c.ResultRequestID,
-			&isErr, &c.Pairing, &ts); err != nil {
+			&isErr, &c.Pairing, &c.Source, &ts); err != nil {
 			return nil, false, err
 		}
 		c.ArgumentsTruncated = argsTrunc != 0

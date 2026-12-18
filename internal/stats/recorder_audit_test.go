@@ -81,6 +81,75 @@ func TestRecorderWritesToolCallsAndAuditColumns(t *testing.T) {
 	}
 }
 
+func TestRecorderToolCallSources(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+	sid := "tool-sources"
+
+	facts.AddToolAudit(sid, toolaudit.Facts{
+		Calls: []toolaudit.Call{
+			{CallID: "c-response", ToolName: "bash", Arguments: "{}", FromResponse: true},
+			{CallID: "c-request", ToolName: "bash", Arguments: "{}"},
+		},
+		Results: []toolaudit.Result{{CallID: "c-result-only", Result: "ok"}},
+	})
+	if err := NewRecorder(s, facts, nil, nil).Record(ctx, auditPayload(t, sid, true)); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Get(ctx, sid)
+	if err != nil || row == nil {
+		t.Fatalf("get = %+v, %v", row, err)
+	}
+	calls, _, err := s.ToolCallsByConversation(ctx, row.ConversationID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"c-response":    "response",
+		"c-request":     "request",
+		"c-result-only": "request",
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("tool calls = %+v", calls)
+	}
+	for _, c := range calls {
+		if c.Source != want[c.CallID] {
+			t.Fatalf("%s Source = %q, want %q (row %+v)", c.CallID, c.Source, want[c.CallID], c)
+		}
+	}
+}
+
+func TestRecorderWritesToolAuditState(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+
+	facts.AddToolAuditState("audit-ok", toolaudit.AuditStateOK)
+	facts.AddToolAuditState("audit-off", toolaudit.AuditStateOff)
+
+	rec := NewRecorder(s, facts, nil, nil)
+	for _, sid := range []string{"audit-ok", "audit-off", "audit-none"} {
+		if err := rec.Record(ctx, auditPayload(t, sid, false)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{
+		"audit-ok":   toolaudit.AuditStateOK,
+		"audit-off":  toolaudit.AuditStateOff,
+		"audit-none": toolaudit.AuditStateUnavailable,
+	}
+	for sid, state := range want {
+		row, err := s.Get(ctx, sid)
+		if err != nil || row == nil {
+			t.Fatalf("get %s = %+v, %v", sid, row, err)
+		}
+		if row.ToolAuditState != state {
+			t.Fatalf("%s ToolAuditState = %q, want %q", sid, row.ToolAuditState, state)
+		}
+	}
+}
+
 func TestRecorderCapsAndTruncatesToolCalls(t *testing.T) {
 	s := newStore(t)
 	facts := NewFacts()

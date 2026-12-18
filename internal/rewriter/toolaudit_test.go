@@ -15,6 +15,10 @@ func (s *sinkStub) AddToolAudit(_ string, f toolaudit.Facts) {
 	s.auditFacts = append(s.auditFacts, f)
 }
 
+func (s *sinkStub) AddToolAuditState(_ string, state string) {
+	s.auditStates = append(s.auditStates, state)
+}
+
 func (s *sinkStub) AddUsageDetails(_ string, cacheWrite, reasoning int) {
 	if cacheWrite > s.usageCW {
 		s.usageCW = cacheWrite
@@ -159,6 +163,39 @@ func TestRewriteToolAuditResponseCompletedEvent(t *testing.T) {
 	}
 	if sink.usageReasoning != 9 {
 		t.Fatalf("usage reasoning = %d, want 9", sink.usageReasoning)
+	}
+}
+
+func TestRewriteToolAuditState(t *testing.T) {
+	tests := []struct {
+		name       string
+		toolAudit  bool
+		direction  string
+		uri        string
+		body       []byte
+		wantStates []string
+	}{
+		{"enabled request", true, "request", "/v1/messages", []byte(`{"messages":[]}`), []string{toolaudit.AuditStateOK}},
+		{"disabled request", false, "request", "/v1/messages", []byte(`{"messages":[]}`), []string{toolaudit.AuditStateOff}},
+		{"count tokens skipped", true, "request", "/v1/messages/count_tokens?beta=true", []byte(`{"messages":[]}`), []string{toolaudit.AuditStateSkipped}},
+		{"response direction", true, "response", "/v1/messages", []byte(`{}`), nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &sinkStub{}
+			rw := New(engine.New(engine.Options{}), Options{Sink: sink, ToolAudit: tc.toolAudit, Protocol: "anthropic"})
+			if _, err := rw.Rewrite(context.Background(), tc.body, auditMeta("s1", tc.direction, tc.uri, "")); err != nil {
+				t.Fatal(err)
+			}
+			if len(sink.auditStates) != len(tc.wantStates) {
+				t.Fatalf("audit states = %v, want %v", sink.auditStates, tc.wantStates)
+			}
+			for i := range tc.wantStates {
+				if sink.auditStates[i] != tc.wantStates[i] {
+					t.Fatalf("audit states = %v, want %v", sink.auditStates, tc.wantStates)
+				}
+			}
+		})
 	}
 }
 

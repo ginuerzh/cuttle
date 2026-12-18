@@ -728,14 +728,89 @@ results (`request_tool_calls`, paired by call id across turns, capped at 8 KiB
 per argument/result and 256 rows per request), generation parameters
 (`requests.gen_params`), finer usage counters
 (`requests.cache_write_tokens`/`reasoning_tokens`), content-block counts
-(`requests.content_counts`) and a system-prompt fingerprint
-(`requests.system_sha256`/`system_tokens`). Tool rows follow
-`stats.retainRequests` retention. `GET /api/stats/tool-calls?conversation=<id>`
-(or `?request=<id>`) returns the timeline as `{calls, truncatedCalls}`; the
-request detail endpoint surfaces the six audit columns. Set
-`stats.toolAudit: false` to disable extraction entirely. Capture rows also
-carry `capture_origin` (`header`/`errors`/`sample`/`rule`) and `sse_retention`
-(`first_last`); empty means a pre-upgrade row of unknown completeness.
+(`requests.content_counts`), a system-prompt fingerprint
+(`requests.system_sha256`/`system_tokens`), and a per-request audit state in
+the additive column `requests.tool_audit_state`. Accepted state values are
+`ok` (the rewriter ran the extraction channel for the request), `off`
+(`stats.toolAudit: false`), `skipped` (for example a forwarded
+`count_tokens` request that reaches a rewriter, which keeps its conversation turn number but takes no
+part in tool-chain threads, evidence, or the verdict), and `unavailable`
+(the request never reached a rewriter, such as a zero-node draft entrypoint
+or a failure before node selection). Rows written before this column existed
+keep the legacy empty value, which means unknown, never audited-ok; they are
+not backfilled. The request detail endpoint surfaces the audit columns plus
+`auditState`. Tool rows also carry the additive provenance column
+`request_tool_calls.source`: `response` when the call was extracted from the
+response, `request` when it was recovered from a later request's history
+(including result-only rows), and empty for legacy rows. The first-seen
+source wins on conflict, so a later request-side observation never overwrites
+a response-side provenance. Tool rows follow `stats.retainRequests`
+retention. Set `stats.toolAudit: false` to disable extraction entirely.
+Capture rows also carry `capture_origin` (`header`/`errors`/`sample`/`rule`)
+and `sse_retention` (`first_last`, shown as `captureOrigin`/`sseRetention` in
+the request detail); empty means a pre-upgrade row of unknown completeness.
+
+`GET /api/stats/tool-calls?request=<id>` returns `{calls, truncatedCalls}`,
+where each call carries its stored fields including `source`. The
+conversation form, `GET /api/stats/tool-calls?conversation=<id>&limit=<n>`
+(limit defaults to 100 and clamps to 1000), additionally returns a read-time
+`completeness` object and an `evidence` object; an unknown conversation
+returns empty `calls`/`gaps` arrays, a verdict of `unknown`, and zero
+evidence. Each conversation call is a flat `ToolChainCall`: the stored tool
+call plus read-time attribution fields `originTurn`, `originRequestId`,
+`originAgentId`, `originSubagent`, `originUnknown`, and `orphan`.
+Response-source calls originate on the turn that first saw them — this
+includes legacy Gemini rows with an empty `source` but a `gemini:resp:`
+call-id prefix, which are still treated as response-source. Request-source
+calls and other legacy calls originate on the nearest preceding
+non-skipped turn in the same agent thread, or are marked `originUnknown`
+when there is no such turn (the first turn, or a first-seen turn outside the
+analyzed window). Result-only rows with no tool name stay in `calls` with
+`orphan: true`; when their first-seen turn is known they keep that turn's
+origin fields, and `originUnknown` is set only when there is no such turn.
+At read time, a Gemini response-side heuristic row and the
+request-side row that recovers it on the immediately following turn of the
+same thread collapse into one call when name and arguments match; unmatched
+rows stay as-is.
+
+`completeness.verdict` is one of `complete`, `gapped`, or `unknown`.
+Legacy turns are auditable: they count in evidence and produce `legacy`
+gaps, but they never prove completeness on their own. Precedence:
+`unknown` if there are no auditable turns, or if there is no `ok` turn but
+at least one legacy turn (legacy mixed with `off`/`unavailable` stays
+`unknown`); else `gapped` if any gap exists while an `ok` turn is present
+(the gap may be the global `truncated_turns`/`truncated_calls`, or a gap on
+a non-`ok` turn) or if every auditable turn is `off`/`unavailable`; else
+`complete`. Gap kinds are `truncated_turns` (more than 1000
+turns; only the first 1000 are analyzed), `truncated_calls` (the call query
+hit `limit`), `legacy`, `audit_off`, `audit_unavailable`,
+`arguments_truncated`, `result_truncated`, `orphan_result`, `missing_result`
+(no result recorded and a later turn exists in the same thread; a call on the
+thread's last turn is still pending, not a gap), and `tail_call_missing`
+(fires when the thread's last auditable turn is `ok`, finished with
+`finish_reason=tool_calls`, and no call row for that turn was assembled;
+if the thread's last auditable turn is `off`/`unavailable`, no
+`tail_call_missing` is produced for it or for any earlier turn). Gaps
+carry `kind` plus `turn`, `requestId`, and
+`callId` when the defect can be pinned to one. Caveats never downgrade the
+verdict: `heuristic_pairing` marks Gemini heuristic pairing, and
+`unknown_origin` marks calls that could not be attributed to a preceding
+turn. `evidence` counts raw capture availability over auditable turns
+(excluding `skipped`): `turns`, `captured`, `bodyCaptured`, `headerOnly`,
+`missing` (no capture row, capture off, or expired), `legacy` (a capture row
+with no `capture_origin`), `sseFirstLast`, and `truncated`. The counters
+overlap — a captured turn with a body and first/last SSE retention counts in
+`captured`, `bodyCaptured`, and `sseFirstLast` alike — and evidence never
+changes the verdict, which rests on the tool-audit rows themselves.
+
+In the console, the conversation focus has a `对话 | 工具链` (Conversation |
+Tool chain) switch, defaulting to the conversation view. The tool-chain view
+is terminal-style: calls grouped by agent thread (main conversation,
+subagents, then unknown origin), each showing its tool name, turn badge,
+arguments and result, and error/truncation/heuristic/orphan/missing-result
+markers, with a completeness banner on top listing the verdict, gaps,
+caveats, and evidence summary. The banner and turn badges link to the
+request detail when the turn can be mapped.
 
 Each snapshot keeps four header maps: `requestHeaders` (client to cuttle),
 `requestHeadersForwarded` (cuttle to upstream), `responseHeadersOriginal`
