@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/ginuerzh/cuttle/internal/tokenest"
@@ -174,6 +175,108 @@ func TestExtractRequestSystemFingerprint(t *testing.T) {
 	empty := ExtractRequest("/v1/messages", []byte(`{"messages":[]}`))
 	if empty.SystemSHA256 != "" || empty.SystemTokens != 0 {
 		t.Fatalf("empty system = %q/%d", empty.SystemSHA256, empty.SystemTokens)
+	}
+}
+
+func TestExtractRequestToolCallsAnthropic(t *testing.T) {
+	body := `{"messages":[
+		{"role":"assistant","content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"cmd":"ls"}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"is_error":true}]}
+	]}`
+	f := ExtractRequest("/v1/messages", []byte(body))
+	if len(f.Calls) != 1 || f.Calls[0].CallID != "toolu_1" || f.Calls[0].ToolName != "bash" || f.Calls[0].Arguments != `{"cmd":"ls"}` {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+	if len(f.Results) != 1 || f.Results[0].CallID != "toolu_1" || f.Results[0].Result != "a\nb" || !f.Results[0].IsError {
+		t.Fatalf("results = %+v", f.Results)
+	}
+}
+
+func TestExtractRequestToolCallsChat(t *testing.T) {
+	body := `{"messages":[
+		{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"bash","arguments":"{\"cmd\":\"ls\"}"}}]},
+		{"role":"tool","tool_call_id":"call_1","content":"ok"},
+		{"role":"assistant","function_call":{"name":"legacy","arguments":"{}"}},
+		{"role":"function","name":"legacy","content":"old"}
+	]}`
+	f := ExtractRequest("/v1/chat/completions", []byte(body))
+	if len(f.Calls) != 2 {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+	if f.Calls[0].CallID != "call_1" || f.Calls[0].ToolName != "bash" || f.Calls[0].Arguments != `{"cmd":"ls"}` {
+		t.Fatalf("call[0] = %+v", f.Calls[0])
+	}
+	if f.Calls[1].CallID != "chat:fn:1" || f.Calls[1].ToolName != "legacy" {
+		t.Fatalf("call[1] = %+v", f.Calls[1])
+	}
+	if len(f.Results) != 2 || f.Results[0].CallID != "call_1" || f.Results[0].Result != "ok" {
+		t.Fatalf("results = %+v", f.Results)
+	}
+	if f.Results[1].CallID != "chat:fn:1" || f.Results[1].Result != "old" {
+		t.Fatalf("legacy result = %+v", f.Results[1])
+	}
+}
+
+func TestExtractRequestToolCallsResponses(t *testing.T) {
+	body := `{"input":[
+		{"type":"function_call","call_id":"call_1","name":"bash","arguments":"{\"cmd\":\"ls\"}"},
+		{"type":"custom_tool_call","call_id":"c2","name":"cmd","input":"raw input"},
+		{"type":"function_call_output","call_id":"call_1","output":"ok"}
+	]}`
+	f := ExtractRequest("/v1/responses", []byte(body))
+	if len(f.Calls) != 2 {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+	if f.Calls[0].CallID != "call_1" || f.Calls[0].ToolName != "bash" || f.Calls[0].Arguments != `{"cmd":"ls"}` {
+		t.Fatalf("call[0] = %+v", f.Calls[0])
+	}
+	if f.Calls[1].CallID != "c2" || f.Calls[1].ToolName != "cmd" || f.Calls[1].Arguments != "raw input" {
+		t.Fatalf("call[1] = %+v", f.Calls[1])
+	}
+	if len(f.Results) != 1 || f.Results[0].CallID != "call_1" || f.Results[0].Result != "ok" {
+		t.Fatalf("results = %+v", f.Results)
+	}
+}
+
+func TestExtractRequestToolCallsResponsesPrefersCallID(t *testing.T) {
+	body := `{"input":[{"type":"function_call","id":"fc_1","call_id":"call_real","name":"bash","arguments":"{}"}]}`
+	f := ExtractRequest("/v1/responses", []byte(body))
+	if len(f.Calls) != 1 || f.Calls[0].CallID != "call_real" {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+}
+
+func TestExtractRequestToolCallsGeminiHeuristic(t *testing.T) {
+	body := `{"contents":[
+		{"role":"model","parts":[{"functionCall":{"name":"bash","args":{"cmd":"ls"}}},{"functionCall":{"name":"bash","args":{"cmd":"ls"}}}]},
+		{"role":"user","parts":[{"functionResponse":{"name":"bash","response":{"result":"ok"}}},{"functionResponse":{"name":"bash","response":{"error":"boom"}}},{"functionResponse":{"name":"other","response":{}}}]}
+	]}`
+	f := ExtractRequest("/v1beta/models/gemini-2.5-pro:generateContent", []byte(body))
+	if len(f.Calls) != 2 || len(f.Results) != 3 {
+		t.Fatalf("calls=%+v results=%+v", f.Calls, f.Results)
+	}
+	if f.Calls[0].Pairing != "heuristic" || f.Calls[0].CallID == "" || f.Calls[1].CallID == "" {
+		t.Fatalf("calls = %+v", f.Calls)
+	}
+	if f.Calls[0].CallID == f.Calls[1].CallID {
+		t.Fatalf("duplicate identical calls must get distinct ids: %q", f.Calls[0].CallID)
+	}
+	if f.Results[0].CallID != f.Calls[0].CallID || f.Results[0].Result != `{"result":"ok"}` || f.Results[0].IsError {
+		t.Fatalf("result[0] = %+v", f.Results[0])
+	}
+	if f.Results[1].CallID != f.Calls[1].CallID || !f.Results[1].IsError {
+		t.Fatalf("result[1] = %+v", f.Results[1])
+	}
+	if !strings.HasPrefix(f.Results[2].CallID, "gemini:orphan:other:") {
+		t.Fatalf("orphan result = %+v", f.Results[2])
+	}
+}
+
+func TestExtractRequestToolCallsResultsOnlyNoCalls(t *testing.T) {
+	body := `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"late"}]}]}`
+	f := ExtractRequest("/v1/messages", []byte(body))
+	if len(f.Calls) != 0 || len(f.Results) != 1 || f.Results[0].CallID != "t1" {
+		t.Fatalf("got calls=%+v results=%+v", f.Calls, f.Results)
 	}
 }
 

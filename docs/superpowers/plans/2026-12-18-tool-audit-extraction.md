@@ -108,12 +108,12 @@
 - [ ] **Step 5: Commit** `feat(toolaudit): extract request-side tool calls and results for four protocols`.
 
 **Implementation record — Task 3**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `d3f6432b`
+- Files changed: internal/toolaudit/request_calls.go (new), internal/toolaudit/toolaudit.go (stub removed), internal/toolaudit/toolaudit_test.go
+- Tests/commands + results: `GOWORK=off go test ./internal/toolaudit -run ToolCalls -count=1` RED → GREEN; `GOWORK=off go test ./internal/toolaudit -count=1` PASS
+- Review findings/fixes: removed temporary `appendRequestCalls` stub, implemented in request_calls.go
+- Deferred/limitations: Gemini heuristic pairing ids depend on message order (documented accepted limitation); legacy Chat `function_call` paired by name FIFO
 
 ---
 

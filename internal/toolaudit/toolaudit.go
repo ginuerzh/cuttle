@@ -445,9 +445,6 @@ func ExtractRequest(uri string, body []byte) Facts {
 	return f
 }
 
-// appendRequestCalls is implemented in request_calls.go.
-func appendRequestCalls(f *Facts, proto string, body []byte) {}
-
 type anthropicMsg struct {
 	Role    string          `json:"role"`
 	Content json.RawMessage `json:"content"`
