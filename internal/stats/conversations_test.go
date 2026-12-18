@@ -30,13 +30,13 @@ func TestConversationsListAndUngrouped(t *testing.T) {
 			ID: "a3", SID: "a3", TS: base.Add(2 * time.Minute), Provider: "p1", Node: "n2",
 			ClientModel: "claude-sonnet", UserAgent: "claude-cli/1.0",
 			ConversationID: "conv-a",
-			Status:         500, Error: "upstream failed", Retries: 2, Truncated: true,
+			Status: 500, Error: "upstream failed", Retries: 2, Truncated: true,
 			InputTokens: 20000, OutputTokens: 500, CachedTokens: 10000,
 		},
 		// Conversation B: 1 turn, higher total input tokens.
 		{
 			ID: "b1", SID: "b1", TS: base.Add(3 * time.Minute), Provider: "p1", Node: "n1",
-			ClientModel:    "gpt-5",
+			ClientModel: "gpt-5",
 			ConversationID: "conv-b", ConversationTitle: "Big context run",
 			Status: 200, InputTokens: 120000, OutputTokens: 1000, CachedTokens: 60000,
 		},

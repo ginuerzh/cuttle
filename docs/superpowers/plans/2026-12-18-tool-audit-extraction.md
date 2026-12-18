@@ -268,3 +268,17 @@
 - Tests/commands + results: `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` PASS (all packages, incl. config example.yaml load test)
 - Review findings/fixes: none
 - Deferred/limitations: README user guide not touched beyond reference.md (reference is the documented user-guide home per repo note)
+
+## Final review
+
+Verdict: APPROVE WITH NITS (fresh reviewer, whole branch `c16037e8..HEAD`); no Critical/Important findings.
+
+- Final: Ruling: capture `capture_origin`/`sse_retention` markers are written even when `toolAudit: false` — they are capture-completeness metadata (§5/§6, not gated by the audit switch), while the audit columns/tool rows stay empty; documented in reference.md — cost if wrong: an operator disabling audit still stores mode strings.
+- Final: Ruling: `arguments`/`result` remain raw (no redaction); UTF-8 safe truncation at 8 KiB with `*_truncated` flags; tool-name truncation has no flag column (spec schema) — cost if wrong: clipped long names look complete.
+- Final: Ruling: response-side Gemini tail calls use `gemini:resp:<name>:<n>` while request-side calls use `gemini:<hash>:<n>` (spec-prescribed), so a Gemini tail call can appear twice when it later replays in history — phase-2 completeness/pairing work should reconcile by name+args.
+- Final minor (deferred): empty-text results with `is_error:true` can lose the error flag because upsert backfill requires non-empty `result` (recorder_toolaudit.go/toolcalls.go).
+- Final minor (deferred): protocol calls with empty `CallID` collapse to one fact/row; legacy Chat orphan results use `chat:fn:<name>` without ordinal.
+- Final minor (deferred): 256-row cap emits calls before result-only rows rather than interleaving document order.
+- Final minor (deferred): extraction hooks have no `defer recover` on the hot path; `AddToolAudit` merge is linear.
+- Final minor (deferred): test gaps — `toolAudit:false` end-to-end columns zero; old-DB request columns read zero; dropped >256 calls not marked seen; recorder-level multi-byte boundary.
+- Gate re-run after formatting cleanup: `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` PASS; sibling repos untouched (only pre-existing unrelated `x` working-tree changes existed before this branch).
