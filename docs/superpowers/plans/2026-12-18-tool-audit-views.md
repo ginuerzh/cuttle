@@ -245,12 +245,12 @@
 - [ ] **Step 5: Commit** `feat(web): add tool-call API types and capture markers`.
 
 **Implementation record — Task 5**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / done
+- Repo + commit: cuttle `a6a3f42d` (feat(web): add tool-call API types and capture markers)
+- Files changed: `web/src/api/types.ts`, `web/src/api/client.ts`, `web/src/api/client.test.ts`, `web/src/components/RequestDetail.tsx`, `web/src/components/RequestDetail.test.tsx`, `web/src/locales/en-US.ts`
+- Tests/commands + results: TDD RED first — `cd web && npx vitest run src/api/client.test.ts src/components/RequestDetail.test.tsx` failed 3 new tests (`getToolCalls is not a function`, capture markers missing); after implementation the same command passed (2 files, 59 tests). `cd web && npx tsc --noEmit` passed (exit 0). Full web/Go gates deferred to Task 8 per brief.
+- Review findings/fixes: none yet (review is dispatched separately).
+- Deferred/limitations: `ToolChain` rendering (Task 6) and conversation-focus wiring (Task 7) are not in this task; only the API types, `getToolCalls`, and capture markers landed. Types mirror the Go JSON from Tasks 2–4 exactly, including `source`, origin fields, `orphan`, `ConversationTurn.auditState`, and `RequestCapture.captureOrigin`/`sseRetention`.
 
 ---
 
