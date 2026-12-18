@@ -79,12 +79,12 @@
 - [ ] **Step 5: Commit** `feat(stats): record per-request tool audit state`; fill Implementation record below.
 
 **Implementation record — Task 1**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, done.
+- Repo + commit: cuttle `1c73996e` (`feat(stats): record per-request tool audit state`).
+- Files changed: `internal/toolaudit/states.go` (new `AuditState*` constants), `internal/rewriter/rewriter.go` (`Sink.AddToolAuditState` + request-direction state reporting), `internal/stats/facts.go` (`Fact.ToolAuditState`, `AddToolAuditState` precedence ok>skipped>off>unavailable), `internal/stats/store.go` (`Request.ToolAuditState json:"-"`, `tool_audit_state` ensureColumns migration, INSERT/Query/Get/scan), `internal/stats/conversations.go` (`ConversationTurn.AuditState`, detail SELECT/scan), `internal/stats/recorder.go` (fact state write, `unavailable` fallback), `internal/admin/labels.go` (`requestView.AuditState` via `withAudit`); tests in `internal/rewriter/{rewriter,toolaudit}_test.go`, `internal/stats/{facts,recorder_audit,toolcalls}_test.go`, `internal/admin/toolcalls_test.go`.
+- Tests/commands + results: RED `GOWORK=off go test ./internal/rewriter ./internal/stats ./internal/admin -run 'ToolAuditState|TestRewriteToolAuditState|TestRequestDetailAuditFields' -count=1` failed to build (undefined `toolaudit.AuditState*`, unknown field `Request.ToolAuditState`). GREEN same command: ok (rewriter/stats/admin). Full package run `GOWORK=off go test ./internal/rewriter ./internal/stats ./internal/admin -count=1`: all ok. `GOWORK=off go build ./...`: ok.
+- Review findings/fixes: none yet (review is dispatched separately). Self-review: `withAudit()` is called only from `handleRequest` (detail), so list payloads omit `auditState`; recorder fallback is set before `Insert` and never fails the write.
+- Deferred/limitations: phase 2 only consumes the column (`ConversationTurn.AuditState`, admin detail `auditState`); `source` provenance, completeness verdict and web views are Tasks 2–7. Pre-upgrade rows read `""` (legacy/unknown), not backfilled, per plan.
 
 ---
 
