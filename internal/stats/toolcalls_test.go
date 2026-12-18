@@ -47,6 +47,101 @@ func TestToolCallsPutAndBackfill(t *testing.T) {
 	}
 }
 
+func TestToolCallsSourcePreserved(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+
+	if err := s.PutToolCalls(ctx, []ToolCall{{
+		Scope: "conv", CallID: "c1", RequestID: "r1", ConversationID: "conv",
+		ToolName: "bash", Source: "response", TS: base,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutToolCalls(ctx, []ToolCall{{
+		Scope: "conv", CallID: "c1", RequestID: "r2", ConversationID: "conv",
+		Source: "request", Result: "ok", ResultRequestID: "r2", TS: base.Add(time.Minute),
+	}, {
+		Scope: "conv", CallID: "c2", RequestID: "r1", ConversationID: "conv",
+		ToolName: "bash", Source: "request", TS: base,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _, err := s.ToolCallsByConversation(ctx, "conv", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]ToolCall, len(got))
+	for _, row := range got {
+		byID[row.CallID] = row
+	}
+	if byID["c1"].Source != "response" {
+		t.Fatalf("c1 Source = %q, want response (first-seen wins), row = %+v", byID["c1"].Source, byID["c1"])
+	}
+	if byID["c1"].Result != "ok" || byID["c1"].ResultRequestID != "r2" {
+		t.Fatalf("c1 result not backfilled: %+v", byID["c1"])
+	}
+	if byID["c2"].Source != "request" {
+		t.Fatalf("c2 Source = %q, want request, row = %+v", byID["c2"].Source, byID["c2"])
+	}
+	b, err := json.Marshal(byID["c2"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"source":"request"`) {
+		t.Fatalf("c2 JSON missing source: %s", b)
+	}
+}
+
+func TestOldDBToolCallSourceDefaultEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.sqlite")
+	ctx := context.Background()
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+
+	seed, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.PutToolCalls(ctx, []ToolCall{{
+		Scope: "conv", CallID: "old", RequestID: "r1", ConversationID: "conv", ToolName: "bash", TS: base,
+	}}); err != nil {
+		seed.Close()
+		t.Fatal(err)
+	}
+	if _, err := seed.db.Exec(`ALTER TABLE request_tool_calls DROP COLUMN source`); err != nil {
+		seed.Close()
+		t.Fatalf("drop source: %v", err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	got, _, err := s.ToolCallsByConversation(ctx, "conv", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("rows = %+v", got)
+	}
+	if got[0].Source != "" {
+		t.Fatalf("old Source = %q, want empty", got[0].Source)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('request_tool_calls') WHERE name = 'source'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("source column count = %d, want 1", n)
+	}
+}
+
 func TestToolCallsLimitAndTruncated(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

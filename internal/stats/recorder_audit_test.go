@@ -81,6 +81,45 @@ func TestRecorderWritesToolCallsAndAuditColumns(t *testing.T) {
 	}
 }
 
+func TestRecorderToolCallSources(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+	sid := "tool-sources"
+
+	facts.AddToolAudit(sid, toolaudit.Facts{
+		Calls: []toolaudit.Call{
+			{CallID: "c-response", ToolName: "bash", Arguments: "{}", FromResponse: true},
+			{CallID: "c-request", ToolName: "bash", Arguments: "{}"},
+		},
+		Results: []toolaudit.Result{{CallID: "c-result-only", Result: "ok"}},
+	})
+	if err := NewRecorder(s, facts, nil, nil).Record(ctx, auditPayload(t, sid, true)); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Get(ctx, sid)
+	if err != nil || row == nil {
+		t.Fatalf("get = %+v, %v", row, err)
+	}
+	calls, _, err := s.ToolCallsByConversation(ctx, row.ConversationID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"c-response":    "response",
+		"c-request":     "request",
+		"c-result-only": "request",
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("tool calls = %+v", calls)
+	}
+	for _, c := range calls {
+		if c.Source != want[c.CallID] {
+			t.Fatalf("%s Source = %q, want %q (row %+v)", c.CallID, c.Source, want[c.CallID], c)
+		}
+	}
+}
+
 func TestRecorderWritesToolAuditState(t *testing.T) {
 	s := newStore(t)
 	facts := NewFacts()

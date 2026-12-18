@@ -376,6 +376,7 @@ func (s *Store) migrate(fresh bool) error {
 			result_request_id  TEXT NOT NULL DEFAULT '',
 			is_error           INTEGER NOT NULL DEFAULT 0,
 			pairing            TEXT NOT NULL DEFAULT '',
+			source             TEXT NOT NULL DEFAULT '',
 			ts                 INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (scope, call_id)
 		)`,
@@ -446,6 +447,11 @@ func (s *Store) migrate(fresh bool) error {
 	}
 	if err := s.ensureColumns("rollups", map[string]string{
 		"cached_tokens": "INTEGER NOT NULL DEFAULT 0",
+	}); err != nil {
+		return err
+	}
+	if err := s.ensureColumns("request_tool_calls", map[string]string{
+		"source": "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
