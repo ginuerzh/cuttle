@@ -160,12 +160,12 @@
 - [ ] **Step 5: Commit** `feat(rewriter): extract tool audit facts through Sink into Facts`.
 
 **Implementation record — Task 5**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `ebbec35b`
+- Files changed: internal/rewriter/rewriter.go, internal/rewriter/rewriter_test.go, internal/rewriter/toolaudit_test.go (new), internal/stats/facts.go, internal/stats/facts_test.go
+- Tests/commands + results: `GOWORK=off go test ./internal/rewriter ./internal/stats -run 'ToolAudit|Facts' -count=1` RED → GREEN; `GOWORK=off go test ./internal/rewriter ./internal/stats -count=1` PASS; `GOWORK=off go build ./... && GOWORK=off go vet ./...` PASS
+- Review findings/fixes: test fixture lacked a text block so ContentCounts was legitimately empty; added text block rather than weakening assertion; simplified setHas helper
+- Deferred/limitations: scope for no-conversation requests is `req:<sid>` (no cross-turn dedup); response-side Anthropic/Chat streaming deltas not assembled (spec gap)
 
 ---
 

@@ -6,42 +6,58 @@ import (
 	"time"
 
 	"github.com/ginuerzh/llm-api-converter/engine"
+
+	"github.com/ginuerzh/cuttle/internal/toolaudit"
 )
 
 const factTTL = 10 * time.Minute
 
 // Fact holds the per-request facts observed by the protocol engine.
 type Fact struct {
-	Provider        string
-	Protocol        string
-	InboundProtocol string
-	ErrorStage      string
-	ErrorDirection  string
-	UpstreamError   string
-	UpstreamErrorTy string
-	FinishReason    string
-	SawDone         bool
-	SSEPhase        string
-	EventIndex      int
-	ClientModel     string
-	Model           string
-	Effort          string
-	InputTokens     int
-	OutputTokens    int
-	CachedTokens    int
-	Stream          bool
+	Provider          string
+	Protocol          string
+	InboundProtocol   string
+	ErrorStage        string
+	ErrorDirection    string
+	UpstreamError     string
+	UpstreamErrorTy   string
+	FinishReason      string
+	SawDone           bool
+	SSEPhase          string
+	EventIndex        int
+	ClientModel       string
+	Model             string
+	Effort            string
+	InputTokens       int
+	OutputTokens      int
+	CachedTokens      int
+	Stream            bool
 	ConversationTitle string
 	FirstResponseAt   time.Time
 	Updated           time.Time
+
+	ToolCalls        []toolaudit.Call
+	ToolResults      []toolaudit.Result
+	GenParams        string
+	ContentCounts    string
+	SystemSHA256     string
+	SystemTokens     int
+	CacheWriteTokens int
+	ReasoningTokens  int
 }
 
 // Facts correlates engine observations with the recorder by session id.
-const maxTitledConversations = 4096
+const (
+	maxTitledConversations = 4096
+	maxSeenToolAudit       = 65536
+)
 
 type Facts struct {
-	mu     sync.Mutex
-	m      map[string]Fact
-	titled map[string]struct{}
+	mu          sync.Mutex
+	m           map[string]Fact
+	titled      map[string]struct{}
+	toolSeen    map[string]struct{}
+	toolResSeen map[string]struct{}
 }
 
 // NewFacts creates an empty fact store.
@@ -237,6 +253,142 @@ func (f *Facts) IsConversationTitled(conversationID string) bool {
 	defer f.mu.Unlock()
 	_, ok := f.titled[conversationID]
 	return ok
+}
+
+// AddToolAudit merges extracted tool-call audit facts into sid's fact.
+func (f *Facts) AddToolAudit(sid string, af toolaudit.Facts) {
+	if f == nil || sid == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fact := f.m[sid]
+	for _, c := range af.Calls {
+		merged := false
+		for i := range fact.ToolCalls {
+			if fact.ToolCalls[i].CallID == c.CallID {
+				if fact.ToolCalls[i].ToolName == "" {
+					fact.ToolCalls[i].ToolName = c.ToolName
+				}
+				if fact.ToolCalls[i].Arguments == "" {
+					fact.ToolCalls[i].Arguments = c.Arguments
+				}
+				if fact.ToolCalls[i].Pairing == "" {
+					fact.ToolCalls[i].Pairing = c.Pairing
+				}
+				merged = true
+				break
+			}
+		}
+		if !merged {
+			fact.ToolCalls = append(fact.ToolCalls, c)
+		}
+	}
+	for _, r := range af.Results {
+		merged := false
+		for i := range fact.ToolResults {
+			if fact.ToolResults[i].CallID == r.CallID {
+				if fact.ToolResults[i].Result == "" {
+					fact.ToolResults[i].Result = r.Result
+				}
+				fact.ToolResults[i].IsError = fact.ToolResults[i].IsError || r.IsError
+				merged = true
+				break
+			}
+		}
+		if !merged {
+			fact.ToolResults = append(fact.ToolResults, r)
+		}
+	}
+	if af.GenParams != "" {
+		fact.GenParams = af.GenParams
+	}
+	if af.ContentCounts != "" {
+		fact.ContentCounts = af.ContentCounts
+	}
+	if af.SystemSHA256 != "" {
+		fact.SystemSHA256 = af.SystemSHA256
+		fact.SystemTokens = af.SystemTokens
+	}
+	fact.Updated = time.Now()
+	f.m[sid] = fact
+}
+
+// AddUsageDetails records finer-grained usage counters, keeping the maximum.
+func (f *Facts) AddUsageDetails(sid string, cacheWrite, reasoning int) {
+	if f == nil || sid == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fact := f.m[sid]
+	if cacheWrite > fact.CacheWriteTokens {
+		fact.CacheWriteTokens = cacheWrite
+	}
+	if reasoning > fact.ReasoningTokens {
+		fact.ReasoningTokens = reasoning
+	}
+	fact.Updated = time.Now()
+	f.m[sid] = fact
+}
+
+func toolSeenKey(scope, callID string) string { return scope + "\x00" + callID }
+
+func (f *Facts) setHas(set map[string]struct{}, key string) bool {
+	_, ok := set[key]
+	return ok
+}
+
+func (f *Facts) markSet(set *map[string]struct{}, key string) {
+	if *set == nil {
+		*set = make(map[string]struct{})
+	}
+	if len(*set) >= maxSeenToolAudit {
+		clear(*set)
+	}
+	(*set)[key] = struct{}{}
+}
+
+// HasToolAuditCall reports whether callID was already persisted for scope.
+func (f *Facts) HasToolAuditCall(scope, callID string) bool {
+	if f == nil || callID == "" {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.setHas(f.toolSeen, toolSeenKey(scope, callID))
+}
+
+// HasToolAuditResult reports whether callID's result was already persisted for scope.
+func (f *Facts) HasToolAuditResult(scope, callID string) bool {
+	if f == nil || callID == "" {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.setHas(f.toolResSeen, toolSeenKey(scope, callID))
+}
+
+// MarkToolAuditCall records that callID was persisted for scope.
+func (f *Facts) MarkToolAuditCall(scope, callID string) {
+	if f == nil || callID == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.markSet(&f.toolSeen, toolSeenKey(scope, callID))
+}
+
+// MarkToolAuditResult records that callID's result was persisted for scope.
+func (f *Facts) MarkToolAuditResult(scope, callID string) {
+	if f == nil || callID == "" {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.markSet(&f.toolResSeen, toolSeenKey(scope, callID))
 }
 
 // Take removes and returns the fact for sid.
