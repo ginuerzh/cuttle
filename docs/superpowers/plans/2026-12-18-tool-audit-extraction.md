@@ -241,12 +241,12 @@
 - [ ] **Step 5: Commit** `feat(admin): expose request audit fields and tool-call timeline endpoint`.
 
 **Implementation record — Task 8**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `000f1ea6`
+- Files changed: internal/admin/labels.go, internal/admin/handlers_stats.go, internal/admin/handlers_toolcalls.go (new), internal/admin/server.go, internal/admin/toolcalls_test.go (new)
+- Tests/commands + results: `GOWORK=off go test ./internal/admin -run 'ToolCalls|Audit' -count=1` RED (404 / missing fields) → GREEN; `GOWORK=off go test ./internal/admin -count=1` PASS; `GOWORK=off go build ./... && GOWORK=off go vet ./...` PASS
+- Review findings/fixes: detail shadows only populated when nonzero so existing detail payloads stay unchanged; list JSON verified free of audit fields
+- Deferred/limitations: web rendering of these fields is out of scope this phase (spec Non-goals); `withAudit` returns no keys for zero values
 
 ---
 

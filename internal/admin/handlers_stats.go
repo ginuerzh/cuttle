@@ -34,20 +34,20 @@ func (s *Server) requestFilter(r *http.Request) (f stats.Filter, ok bool) {
 	from, to := parseRange(r)
 	q := r.URL.Query()
 	f = stats.Filter{
-		From:        from,
-		To:          to,
-		Provider:    q.Get("provider"),
-		Model:       q.Get("model"),
-		ClientModel: q.Get("clientModel"),
-		Route:       q.Get("route"),
-		Node:        q.Get("node"),
-		GatewayKey:  q.Get("key"),
-		OnlyErrors:  q.Get("errors") == "1",
-		Captured:    q.Get("captured") == "1",
+		From:           from,
+		To:             to,
+		Provider:       q.Get("provider"),
+		Model:          q.Get("model"),
+		ClientModel:    q.Get("clientModel"),
+		Route:          q.Get("route"),
+		Node:           q.Get("node"),
+		GatewayKey:     q.Get("key"),
+		OnlyErrors:     q.Get("errors") == "1",
+		Captured:       q.Get("captured") == "1",
 		ErrorClass:     q.Get("errorClass"),
 		ConversationID: q.Get("conversation"),
 		Limit:          atoi(q.Get("limit")),
-		Offset:      atoi(q.Get("offset")),
+		Offset:         atoi(q.Get("offset")),
 	}
 	// The subagent filter is tri-state: absent means either, "1" and "0" select
 	// one class. Anything else is rejected by the caller.
@@ -405,6 +405,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 	labels := s.newLabelSet(r.Context())
 	view := labels.requestView(*row)
 	view.withSubagent()
+	view.withAudit()
 	attempts, err := s.stats.AttemptsForRequest(r.Context(), row.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

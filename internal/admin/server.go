@@ -41,15 +41,15 @@ type Server struct {
 	ttl          time.Duration
 	rememberTTL  time.Duration
 
-	mu           sync.Mutex
-	cfg          *config.Config
+	mu            sync.Mutex
+	cfg           *config.Config
 	sessions      map[string]time.Time
 	loginAttempts map[string][]time.Time
-	probes       map[string]probeResult
-	stats        *stats.Store
-	capture      *capture.Manager
-	authFailures *authfail.Tracker
-	routeHealth  func() []health.Route
+	probes        map[string]probeResult
+	stats         *stats.Store
+	capture       *capture.Manager
+	authFailures  *authfail.Tracker
+	routeHealth   func() []health.Route
 	// entrypointHealth reports the current build's binding health, ordered by
 	// entrypoint declaration and, inside an entrypoint, by binding order.
 	entrypointHealth func() []health.Entrypoint
@@ -198,6 +198,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/stats/breakdown", s.handleBreakdown)
 	api.HandleFunc("GET /api/stats/conversations", s.handleConversations)
 	api.HandleFunc("GET /api/stats/conversations/{id}", s.handleConversationDetail)
+	api.HandleFunc("GET /api/stats/tool-calls", s.handleToolCalls)
 	api.HandleFunc("PUT /api/stats/capture", s.handlePutStatsCapture)
 	api.HandleFunc("GET /api/stats/errors", s.handleErrorSummary)
 	api.HandleFunc("GET /api/alerts", s.handleAlerts)

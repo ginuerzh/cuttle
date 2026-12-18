@@ -111,6 +111,33 @@ type requestView struct {
 	// out of list payloads.
 	Subagent       *bool  `json:"subagent,omitempty"`
 	SubagentSource string `json:"subagentSource,omitempty"`
+	// Audit extracts shadow the json:"-" row fields; the request detail fills
+	// them, the list leaves them zero so the keys stay out of list payloads.
+	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
+	ReasoningTokens  *int64 `json:"reasoningTokens,omitempty"`
+	GenParams        string `json:"genParams,omitempty"`
+	ContentCounts    string `json:"contentCounts,omitempty"`
+	SystemSHA256     string `json:"systemSha256,omitempty"`
+	SystemTokens     *int64 `json:"systemTokens,omitempty"`
+}
+
+// withAudit exposes the row's audit extracts for the detail payload.
+func (v *requestView) withAudit() {
+	if v.Request.CacheWriteTokens != 0 {
+		cw := v.Request.CacheWriteTokens
+		v.CacheWriteTokens = &cw
+	}
+	if v.Request.ReasoningTokens != 0 {
+		rt := v.Request.ReasoningTokens
+		v.ReasoningTokens = &rt
+	}
+	v.GenParams = v.Request.GenParams
+	v.ContentCounts = v.Request.ContentCounts
+	v.SystemSHA256 = v.Request.SystemSHA256
+	if v.Request.SystemTokens != 0 {
+		st := v.Request.SystemTokens
+		v.SystemTokens = &st
+	}
 }
 
 // withSubagent exposes the row's class fields for the detail payload. The
