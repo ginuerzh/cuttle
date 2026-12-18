@@ -82,12 +82,12 @@
 - [ ] **Step 5: Commit** `feat(toolaudit): add generation params, content counts and system fingerprint extraction`.
 
 **Implementation record — Task 2**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `cad6d53e`
+- Files changed: internal/tokenest/estimate.go, internal/toolaudit/toolaudit.go (new), internal/toolaudit/toolaudit_test.go (new)
+- Tests/commands + results: `GOWORK=off go test ./internal/toolaudit -count=1` RED (undefined types) → GREEN; `GOWORK=off go test ./internal/toolaudit ./internal/tokenest -count=1` PASS
+- Review findings/fixes: chat content-part `image_url`/`file` cases added after first RED run (test caught missing media types)
+- Deferred/limitations: request-side calls/results appended by Task 3 (stub `appendRequestCalls` present)
 
 ---
 
