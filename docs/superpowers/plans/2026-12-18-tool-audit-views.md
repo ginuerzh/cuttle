@@ -286,12 +286,12 @@
 - [ ] **Step 5: Commit** `feat(web): add tool-chain view with completeness banner`.
 
 **Implementation record — Task 6**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) 9284f24d `feat(web): add tool-chain view with completeness banner`
+- Files changed: web/src/components/ToolChain.tsx (new: `ToolChain` with completeness Alert banner — verdict title, clickable gap labels via `onOpenRequest`, heuristic/unknown-origin caveat lines, evidence small text — plus terminal-style `$ toolName` call blocks grouped by thread, turn + result-turn badges, error/truncation/heuristic/orphan/unknown-origin tags, missing-result placeholder, collapsible raw `<pre>` args/result blocks with the 8 KiB truncation note, loading/failed(+retry)/empty states and the truncated-calls footer; exported pure helpers `groupToolCalls(calls, turns)` implementing the controller ruling — agent id → subagent → origin turn → turn-list attribution → unknown, main-first/subagent-by-earliest-turn/unknown-last ordering, effective-turn-then-ts sort — and `gapLabel(gap, call)` covering all 10 gap kinds with template params), web/src/components/ToolChain.test.tsx (new: SSR `renderToStaticMarkup` tests in the RequestDetail style plus direct helper tests for gap labels, grouping/ordering/attribution, banner verdicts/caveats/evidence, orphan/missing-result/tag rendering, args collapse, footer/states, en-US spot checks), web/src/locales/en-US.ts (tool-chain keys incl. parameterized gap/evidence/caveat templates)
+- Tests/commands + results: RED first — `cd web && npx vitest run src/components/ToolChain.test.tsx` failed (Failed to load ./ToolChain, file absent). GREEN: same command → PASS (1 file, 16 tests); `npx tsc --noEmit` → clean. Full web suite deferred to Task 8 per brief.
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: Task 7 wires ToolChain into the conversation focus (`对话 | 工具链` switch, fetch/state, drawer opening). '重试' already existed in en-US.ts (`Retries`), so no duplicate key was added. Caveat counts are computed from the loaded calls (heuristic pairing count / originUnknown count), floored at 1 when the caveat code is present.
 
 ---
 
