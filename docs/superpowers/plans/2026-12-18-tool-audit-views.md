@@ -344,9 +344,9 @@
 - [ ] **Step 4: Commit** `docs: document tool-audit views and completeness`.
 
 **Implementation record — Task 8**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) 1fb68b91363147afaab03ec502ad74367c52aea7 `docs: document tool-audit views and completeness`
+- Files changed: docs/reference.md (expanded the existing `stats.toolAudit`/capture section only: additive `requests.tool_audit_state` values `ok`/`off`/`skipped`/`unavailable` plus legacy empty, and `request_tool_calls.source` values `response`/`request` plus legacy empty with first-seen-wins; `GET /api/stats/tool-calls?conversation=` response fields — flat `ToolChainCall` origin fields, `completeness` verdict/gaps/caveats semantics, overlapping `evidence` counters, `?request=` staying `{calls, truncatedCalls}`; Gemini read-time dedup; and the conversation-focus `对话 | 工具链` terminal-style view with completeness banner, including RequestDetail `captureOrigin`/`sseRetention`). No code changed.
+- Tests/commands + results: Full Go gate `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` → PASS (all 17 packages ok, `internal/health` no test files; stats 63.9s, gateway 30.4s, admin 24.9s). Full web gate `cd web && npm test && npm run build` → PASS (66 test files, 664 tests passed; `tsc && vite build` built in 10.17s, only the pre-existing >500 kB chunk-size warning). No fixes were needed.
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: docs-only task; verdict/gap/evidence semantics were verified against the landed `internal/stats/audit.go`, `internal/admin/handlers_toolcalls.go`, `internal/stats/{toolcalls,recorder_toolaudit}.go`, and `internal/toolaudit/states.go` rather than new tests. No browser visual verification (per repo testing notes: TypeScript/Vitest/HTTP checks only).
