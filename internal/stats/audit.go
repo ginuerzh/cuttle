@@ -1,0 +1,523 @@
+package stats
+
+import (
+	"context"
+	"strings"
+
+	"github.com/ginuerzh/cuttle/internal/toolaudit"
+)
+
+// ToolChainCall is one tool call attributed to its origin turn within a
+// conversation. The embedded ToolCall is the stored row (after any Gemini
+// heuristic merge); the computed fields say which turn produced the call.
+type ToolChainCall struct {
+	ToolCall
+	OriginTurn      int    `json:"originTurn,omitempty"`
+	OriginRequestID string `json:"originRequestId,omitempty"`
+	OriginAgentID   string `json:"originAgentId,omitempty"`
+	OriginSubagent  bool   `json:"originSubagent,omitempty"`
+	OriginUnknown   bool   `json:"originUnknown,omitempty"`
+	Orphan          bool   `json:"orphan,omitempty"`
+}
+
+// ToolAuditGap is one completeness defect found in a conversation. Turn,
+// RequestID and CallID are set when the defect can be pinned to one.
+type ToolAuditGap struct {
+	Kind      string `json:"kind"`
+	Turn      int    `json:"turn,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	CallID    string `json:"callId,omitempty"`
+}
+
+// ToolAuditCompleteness is the read-time verdict for one conversation:
+// complete, gapped or unknown, plus the gaps behind it and caveats that do
+// not downgrade the verdict.
+type ToolAuditCompleteness struct {
+	Verdict string         `json:"verdict"`
+	Gaps    []ToolAuditGap `json:"gaps"`
+	Caveats []string       `json:"caveats,omitempty"`
+}
+
+// ToolAuditEvidence counts raw capture availability over the auditable
+// turns. The counters overlap: a captured turn with a body and first/last
+// SSE retention counts in Captured, BodyCaptured and SSEFirstLast alike.
+type ToolAuditEvidence struct {
+	Turns        int `json:"turns"`
+	Captured     int `json:"captured"`
+	BodyCaptured int `json:"bodyCaptured"`
+	HeaderOnly   int `json:"headerOnly"`
+	Missing      int `json:"missing"`
+	Legacy       int `json:"legacy"`
+	SSEFirstLast int `json:"sseFirstLast"`
+	Truncated    int `json:"truncated"`
+}
+
+// ConversationToolAudit is the conversation tool-chain read model: the
+// attributed calls, whether the call query was truncated, the completeness
+// verdict and the capture evidence counts.
+type ConversationToolAudit struct {
+	Calls          []ToolChainCall       `json:"calls"`
+	TruncatedCalls bool                  `json:"truncatedCalls"`
+	Completeness   ToolAuditCompleteness `json:"completeness"`
+	Evidence       ToolAuditEvidence     `json:"evidence"`
+}
+
+// auditTurn is one conversation turn plus its capture metadata, as loaded
+// by ToolAuditConversation. Turn numbering matches ConversationDetail:
+// every request row consumes a number, including skipped ones.
+type auditTurn struct {
+	Turn            int
+	RequestID       string
+	AuditState      string
+	FinishReason    string
+	Subagent        bool
+	AgentID         string
+	HasCapture      bool
+	HasBody         bool
+	CaptureOrigin   string
+	SSERetention    string
+	TruncatedFields string
+}
+
+// ToolAuditConversation computes the tool-chain read model for one
+// conversation: at most the first maxConversationTurns turns (matching
+// ConversationDetail numbering) joined with their capture rows in one
+// query, plus the conversation's tool calls through
+// ToolCallsByConversation. An unknown conversation (or an empty id)
+// yields empty calls, an unknown verdict and zero evidence, never nil.
+func (s *Store) ToolAuditConversation(ctx context.Context, conversationID string, limit int) (*ConversationToolAudit, error) {
+	if conversationID == "" {
+		out := buildConversationToolAudit(nil, nil, false, false)
+		return &out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT
+		r.request_id, r.subagent, r.agent_id, r.finish_reason, r.tool_audit_state,
+		(c.request_id IS NOT NULL), COALESCE(c.has_body, 0), COALESCE(c.capture_origin, ''),
+		COALESCE(c.sse_retention, ''), COALESCE(c.truncated_fields, '')
+		FROM requests r
+		LEFT JOIN request_captures c ON c.request_id = r.request_id
+		WHERE r.conversation_id = ?
+		ORDER BY r.ts ASC, r.seq ASC
+		LIMIT ?`, conversationID, maxConversationTurns+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var turns []auditTurn
+	for rows.Next() {
+		var t auditTurn
+		var subagent, hasCapture, hasBody int
+		if err := rows.Scan(&t.RequestID, &subagent, &t.AgentID, &t.FinishReason, &t.AuditState,
+			&hasCapture, &hasBody, &t.CaptureOrigin, &t.SSERetention, &t.TruncatedFields); err != nil {
+			return nil, err
+		}
+		t.Subagent = subagent != 0
+		t.HasCapture = hasCapture != 0
+		t.HasBody = hasBody != 0
+		turns = append(turns, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
+	truncatedTurns := len(turns) > maxConversationTurns
+	if truncatedTurns {
+		turns = turns[:maxConversationTurns]
+	}
+	for i := range turns {
+		turns[i].Turn = i + 1
+	}
+
+	calls, truncatedCalls, err := s.ToolCallsByConversation(ctx, conversationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := buildConversationToolAudit(turns, calls, truncatedTurns, truncatedCalls)
+	return &out, nil
+}
+
+// buildConversationToolAudit is the pure read model behind
+// ToolAuditConversation: Gemini heuristic dedup, origin attribution,
+// gaps/caveats/verdict and capture evidence. Gaps are ordered: global
+// truncations, per-turn audit state, per-call defects in call order, then
+// tail calls. Skipped turns keep their number but take no part in threads,
+// evidence or the verdict.
+func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncatedTurns, truncatedCalls bool) ConversationToolAudit {
+	turns := make([]auditTurn, len(turnsIn))
+	copy(turns, turnsIn)
+	for i := range turns {
+		if turns[i].Turn == 0 {
+			turns[i].Turn = i + 1
+		}
+	}
+
+	byRequest := make(map[string]int, len(turns))
+	var auditable []int
+	for i, t := range turns {
+		if t.RequestID != "" {
+			if _, ok := byRequest[t.RequestID]; !ok {
+				byRequest[t.RequestID] = i
+			}
+		}
+		if t.AuditState != toolaudit.AuditStateSkipped {
+			auditable = append(auditable, i)
+		}
+	}
+
+	// Auditable turns grouped by agent thread, each list in turn order.
+	threads := make(map[string][]int)
+	for _, idx := range auditable {
+		k := auditThreadKey(turns[idx])
+		threads[k] = append(threads[k], idx)
+	}
+	prevInThread := func(t auditTurn) *auditTurn {
+		var best *auditTurn
+		for _, idx := range threads[auditThreadKey(t)] {
+			if turns[idx].Turn < t.Turn && (best == nil || turns[idx].Turn > best.Turn) {
+				best = &turns[idx]
+			}
+		}
+		return best
+	}
+	nextInThread := func(t auditTurn) *auditTurn {
+		var best *auditTurn
+		for _, idx := range threads[auditThreadKey(t)] {
+			if turns[idx].Turn > t.Turn && (best == nil || turns[idx].Turn < best.Turn) {
+				best = &turns[idx]
+			}
+		}
+		return best
+	}
+	threadLastTurn := make(map[string]int, len(threads))
+	for k, list := range threads {
+		last := 0
+		for _, idx := range list {
+			if turns[idx].Turn > last {
+				last = turns[idx].Turn
+			}
+		}
+		threadLastTurn[k] = last
+	}
+
+	work := geminiDedup(workCallsCopy(callsIn), turns, byRequest, nextInThread)
+
+	out := ConversationToolAudit{
+		Calls:          []ToolChainCall{},
+		TruncatedCalls: truncatedCalls,
+	}
+	var callGaps []ToolAuditGap
+	heuristic, unknownOrigin := false, false
+
+	for i := range work {
+		c := work[i]
+		if c.Pairing == "heuristic" {
+			heuristic = true
+		}
+		chain := ToolChainCall{ToolCall: c}
+		firstSeen := turnOf(byRequest, turns, c.RequestID)
+
+		if c.ToolName == "" {
+			// Orphan result-only row: kept in the calls, attributed to the
+			// turn that first saw it, and only ever an orphan_result gap.
+			chain.Orphan = true
+			if firstSeen != nil {
+				chain.OriginTurn = firstSeen.Turn
+				chain.OriginRequestID = firstSeen.RequestID
+				chain.OriginAgentID = firstSeen.AgentID
+				chain.OriginSubagent = firstSeen.Subagent
+			} else {
+				chain.OriginUnknown = true
+				if c.AgentID != "" {
+					chain.OriginAgentID = c.AgentID
+					chain.OriginSubagent = true
+				}
+			}
+			gap := ToolAuditGap{Kind: "orphan_result", RequestID: c.RequestID, CallID: c.CallID}
+			if firstSeen != nil {
+				gap.Turn = firstSeen.Turn
+			}
+			callGaps = append(callGaps, gap)
+		} else {
+			thread, effectiveTurn := attributeCall(&chain, c, firstSeen, prevInThread)
+			if chain.OriginUnknown {
+				unknownOrigin = true
+			}
+			gapReq := chain.OriginRequestID
+			if gapReq == "" && firstSeen != nil {
+				gapReq = firstSeen.RequestID
+			}
+			if gapReq == "" {
+				gapReq = c.RequestID
+			}
+			if c.ArgumentsTruncated {
+				callGaps = append(callGaps, ToolAuditGap{Kind: "arguments_truncated", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
+			}
+			if c.ResultTruncated {
+				callGaps = append(callGaps, ToolAuditGap{Kind: "result_truncated", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
+			}
+			if c.ResultRequestID == "" && effectiveTurn > 0 && threadHasLaterTurn(threads, turns, thread, effectiveTurn) {
+				callGaps = append(callGaps, ToolAuditGap{Kind: "missing_result", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
+			}
+		}
+		if chain.OriginUnknown {
+			unknownOrigin = true
+		}
+		out.Calls = append(out.Calls, chain)
+	}
+
+	var turnGaps []ToolAuditGap
+	hasOK, hasLegacy := false, false
+	for _, idx := range auditable {
+		t := turns[idx]
+		switch t.AuditState {
+		case toolaudit.AuditStateUnknown:
+			hasLegacy = true
+			turnGaps = append(turnGaps, ToolAuditGap{Kind: "legacy", Turn: t.Turn, RequestID: t.RequestID})
+		case toolaudit.AuditStateOK:
+			hasOK = true
+		case toolaudit.AuditStateOff:
+			turnGaps = append(turnGaps, ToolAuditGap{Kind: "audit_off", Turn: t.Turn, RequestID: t.RequestID})
+		case toolaudit.AuditStateUnavailable:
+			turnGaps = append(turnGaps, ToolAuditGap{Kind: "audit_unavailable", Turn: t.Turn, RequestID: t.RequestID})
+		}
+	}
+
+	var tailGaps []ToolAuditGap
+	for _, idx := range auditable {
+		t := turns[idx]
+		if t.Turn != threadLastTurn[auditThreadKey(t)] {
+			continue
+		}
+		if t.AuditState != toolaudit.AuditStateOK || t.FinishReason != "tool_calls" {
+			continue
+		}
+		satisfied := false
+		for _, ch := range out.Calls {
+			if ch.ToolName != "" && ch.RequestID == t.RequestID {
+				satisfied = true
+				break
+			}
+		}
+		if !satisfied {
+			tailGaps = append(tailGaps, ToolAuditGap{Kind: "tail_call_missing", Turn: t.Turn, RequestID: t.RequestID})
+		}
+	}
+
+	for _, idx := range auditable {
+		t := turns[idx]
+		out.Evidence.Turns++
+		if !t.HasCapture {
+			out.Evidence.Missing++
+			continue
+		}
+		out.Evidence.Captured++
+		if t.HasBody {
+			out.Evidence.BodyCaptured++
+		} else {
+			out.Evidence.HeaderOnly++
+		}
+		if t.CaptureOrigin == "" {
+			out.Evidence.Legacy++
+		}
+		if t.SSERetention == "first_last" {
+			out.Evidence.SSEFirstLast++
+		}
+		if t.TruncatedFields != "" {
+			out.Evidence.Truncated++
+		}
+	}
+
+	gaps := []ToolAuditGap{}
+	if truncatedTurns {
+		gaps = append(gaps, ToolAuditGap{Kind: "truncated_turns"})
+	}
+	if truncatedCalls {
+		gaps = append(gaps, ToolAuditGap{Kind: "truncated_calls"})
+	}
+	gaps = append(gaps, turnGaps...)
+	gaps = append(gaps, callGaps...)
+	gaps = append(gaps, tailGaps...)
+
+	var caveats []string
+	if heuristic {
+		caveats = append(caveats, "heuristic_pairing")
+	}
+	if unknownOrigin {
+		caveats = append(caveats, "unknown_origin")
+	}
+
+	verdict := "unknown"
+	switch {
+	case len(auditable) == 0:
+		// No auditable turns: nothing to judge.
+	case !hasOK && hasLegacy:
+		// Legacy turns never prove completeness.
+	case hasOK:
+		if len(gaps) > 0 {
+			verdict = "gapped"
+		} else {
+			verdict = "complete"
+		}
+	default:
+		// No ok turn and no legacy turn: all off/unavailable.
+		verdict = "gapped"
+	}
+
+	out.Completeness = ToolAuditCompleteness{
+		Verdict: verdict,
+		Gaps:    gaps,
+		Caveats: caveats,
+	}
+	return out
+}
+
+func workCallsCopy(calls []ToolCall) []ToolCall {
+	work := make([]ToolCall, len(calls))
+	copy(work, calls)
+	return work
+}
+
+func turnOf(byRequest map[string]int, turns []auditTurn, requestID string) *auditTurn {
+	idx, ok := byRequest[requestID]
+	if !ok {
+		return nil
+	}
+	return &turns[idx]
+}
+
+func auditThreadKey(t auditTurn) string {
+	if t.AgentID != "" {
+		return "agent:" + t.AgentID
+	}
+	if t.Subagent {
+		return "subagent"
+	}
+	return "main"
+}
+
+func threadHasLaterTurn(threads map[string][]int, turns []auditTurn, thread string, turn int) bool {
+	for _, idx := range threads[thread] {
+		if turns[idx].Turn > turn {
+			return true
+		}
+	}
+	return false
+}
+
+// attributeCall fills the computed origin fields of chain for one non-orphan
+// call and returns the call's thread key plus its effective turn (the
+// origin turn, or the first-seen turn when the origin is unknown).
+func attributeCall(chain *ToolChainCall, c ToolCall, firstSeen *auditTurn, prevInThread func(auditTurn) *auditTurn) (string, int) {
+	if firstSeen == nil {
+		chain.OriginUnknown = true
+		if c.AgentID != "" {
+			chain.OriginAgentID = c.AgentID
+			chain.OriginSubagent = true
+			return "agent:" + c.AgentID, 0
+		}
+		return "unknown", 0
+	}
+	thread := auditThreadKey(*firstSeen)
+	if isResponseSource(c) {
+		if firstSeen.AuditState != toolaudit.AuditStateSkipped {
+			chain.OriginTurn = firstSeen.Turn
+			chain.OriginRequestID = firstSeen.RequestID
+			chain.OriginAgentID = firstSeen.AgentID
+			chain.OriginSubagent = firstSeen.Subagent
+			return thread, firstSeen.Turn
+		}
+	} else if prev := prevInThread(*firstSeen); prev != nil {
+		chain.OriginTurn = prev.Turn
+		chain.OriginRequestID = prev.RequestID
+		chain.OriginAgentID = prev.AgentID
+		chain.OriginSubagent = prev.Subagent
+		return auditThreadKey(*prev), prev.Turn
+	}
+	// No usable origin turn: the call keeps its first-seen turn's identity
+	// for grouping, but reports the origin as unknown.
+	chain.OriginUnknown = true
+	chain.OriginAgentID = firstSeen.AgentID
+	chain.OriginSubagent = firstSeen.Subagent
+	return thread, firstSeen.Turn
+}
+
+// isResponseSource reports whether a row was extracted from a response:
+// an explicit response source, or a legacy Gemini response row whose
+// source predates the column and is only visible in the call id prefix.
+func isResponseSource(c ToolCall) bool {
+	return c.Source == "response" ||
+		(c.Source == "" && strings.HasPrefix(c.CallID, "gemini:resp:"))
+}
+
+func isGeminiResponse(c ToolCall) bool {
+	return c.Pairing == "heuristic" && c.ToolName != "" && isResponseSource(c)
+}
+
+func isGeminiCandidate(c ToolCall) bool {
+	if c.Pairing != "heuristic" || c.ToolName == "" {
+		return false
+	}
+	if c.Source != "request" && c.Source != "" {
+		return false
+	}
+	return !strings.HasPrefix(c.CallID, "gemini:resp:") &&
+		!strings.HasPrefix(c.CallID, "gemini:orphan:")
+}
+
+// geminiDedup collapses a Gemini response-side heuristic row with the
+// request-side row that recovers it in the immediately following
+// non-skipped turn of the same thread: the result fields move into the
+// response row (unless it already has a result) and the candidate drops.
+// Matching is FIFO over identical name+arguments; unmatched rows stay.
+func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, nextInThread func(auditTurn) *auditTurn) []ToolCall {
+	used := make([]bool, len(work))
+	dropped := make([]bool, len(work))
+	for i := range work {
+		resp := work[i]
+		if !isGeminiResponse(resp) {
+			continue
+		}
+		respTurn := turnOf(byRequest, turns, resp.RequestID)
+		if respTurn == nil {
+			continue
+		}
+		next := nextInThread(*respTurn)
+		if next == nil {
+			continue
+		}
+		for j := range work {
+			if j == i || used[j] || dropped[j] {
+				continue
+			}
+			cand := work[j]
+			if !isGeminiCandidate(cand) {
+				continue
+			}
+			if cand.ToolName != resp.ToolName || cand.Arguments != resp.Arguments {
+				continue
+			}
+			candTurn := turnOf(byRequest, turns, cand.RequestID)
+			if candTurn == nil || candTurn.Turn != next.Turn || candTurn.RequestID != next.RequestID {
+				continue
+			}
+			if work[i].ResultRequestID == "" {
+				work[i].Result = cand.Result
+				work[i].ResultTruncated = cand.ResultTruncated
+				work[i].ResultRequestID = cand.ResultRequestID
+				work[i].IsError = cand.IsError
+			}
+			used[j] = true
+			dropped[j] = true
+			break
+		}
+	}
+	out := make([]ToolCall, 0, len(work))
+	for i, c := range work {
+		if !dropped[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
