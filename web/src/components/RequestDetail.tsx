@@ -399,6 +399,16 @@ export function RequestDetail({ request, onFocusConversation }: { request: Reque
         <>
           <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
             <Descriptions.Item label={t('原因')}>{cap.reason || '—'}</Descriptions.Item>
+            {cap.captureOrigin ? (
+              <Descriptions.Item label={t('捕获来源')}>
+                <Typography.Text code>{cap.captureOrigin}</Typography.Text>
+              </Descriptions.Item>
+            ) : null}
+            {cap.sseRetention ? (
+              <Descriptions.Item label={t('SSE 留存')}>
+                <Typography.Text code>{cap.sseRetention}</Typography.Text>
+              </Descriptions.Item>
+            ) : null}
             <Descriptions.Item label={t('创建时间')}>{formatDateTime(cap.createdAt)}</Descriptions.Item>
             <Descriptions.Item label={t('事件数')}>{cap.sseEvents ?? 0}</Descriptions.Item>
             <Descriptions.Item label="sha256">

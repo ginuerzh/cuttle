@@ -417,6 +417,10 @@ export interface RequestCapture {
   truncatedFields?: string[];
   sseEvents?: number;
   reason?: string;
+  /** How the capture was triggered; absent on legacy captures. */
+  captureOrigin?: string;
+  /** How SSE events were retained; absent on legacy captures. */
+  sseRetention?: string;
   createdAt?: string;
 }
 
@@ -768,9 +772,71 @@ export interface ConversationTurn {
   truncated?: boolean;
   compactionDrop?: boolean;
   inWindow?: boolean;
+  /** Tool-audit state of the turn; absent on legacy rows. */
+  auditState?: string;
 }
 
 export interface ConversationDetail extends ConversationSummary {
   turnsList: ConversationTurn[];
   truncatedTurns?: boolean;
+}
+
+/** One tool call attributed to its origin turn within a conversation. */
+export interface ToolCall {
+  callId: string;
+  requestId: string;
+  conversationId?: string;
+  agentId?: string;
+  toolName: string;
+  arguments?: string;
+  argumentsTruncated?: boolean;
+  result?: string;
+  resultTruncated?: boolean;
+  resultRequestId?: string;
+  isError?: boolean;
+  pairing?: string;
+  /** Call provenance: `response`, `request`, or absent on legacy rows. */
+  source?: string;
+  ts: string;
+  originTurn?: number;
+  originRequestId?: string;
+  originAgentId?: string;
+  originSubagent?: boolean;
+  originUnknown?: boolean;
+  orphan?: boolean;
+}
+
+/** One completeness defect found in a conversation. */
+export interface ToolAuditGap {
+  kind: string;
+  turn?: number;
+  requestId?: string;
+  callId?: string;
+}
+
+/** The read-time verdict for one conversation's tool chain. */
+export interface ToolAuditCompleteness {
+  verdict: string;
+  gaps: ToolAuditGap[];
+  caveats?: string[];
+}
+
+/** Raw capture availability counts over the auditable turns. */
+export interface ToolAuditEvidence {
+  turns: number;
+  captured: number;
+  bodyCaptured: number;
+  headerOnly: number;
+  missing: number;
+  legacy: number;
+  sseFirstLast: number;
+  truncated: number;
+}
+
+/** `GET /api/stats/tool-calls?conversation=`: calls, completeness and evidence. */
+export interface ToolCallsResponse {
+  calls: ToolCall[];
+  truncatedCalls: boolean;
+  completeness?: ToolAuditCompleteness;
+  evidence?: ToolAuditEvidence;
 }

@@ -266,6 +266,8 @@ export const enUS: Record<string, string> = {
   '客户端错误': 'Client error',
   '客户端断开': 'Client disconnected',
   '捕获详情': 'Capture details',
+  '捕获来源': 'Capture origin',
+  'SSE 留存': 'SSE retention',
   '原因': 'Reason',
   '创建时间': 'Created',
   '事件数': 'Events',
