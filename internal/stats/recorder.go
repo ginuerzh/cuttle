@@ -168,7 +168,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		req.ID = fmt.Sprintf("%d", time.Now().UnixNano())
 	}
 
-	if fact, ok := r.facts.Take(ro.SID); ok {
+	var fact Fact
+	if f, ok := r.facts.Take(ro.SID); ok {
+		fact = f
 		if fact.Provider != "" {
 			req.Provider = fact.Provider
 		}
@@ -204,6 +206,18 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 			req.ConversationTitle = fact.ConversationTitle
 		}
 	}
+	if fact.GenParams != "" {
+		req.GenParams = fact.GenParams
+	}
+	if fact.ContentCounts != "" {
+		req.ContentCounts = fact.ContentCounts
+	}
+	if fact.SystemSHA256 != "" {
+		req.SystemSHA256 = fact.SystemSHA256
+		req.SystemTokens = int64(fact.SystemTokens)
+	}
+	req.CacheWriteTokens = int64(fact.CacheWriteTokens)
+	req.ReasoningTokens = int64(fact.ReasoningTokens)
 	req.ErrorClass = ClassifyError(req.Status, req.Error, req.ErrorStage)
 	req.ClientStatus = req.Status
 	if req.ClientStatus == 0 && req.Error != "" {
@@ -222,7 +236,7 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		} else if snap.HeadersEnabled {
 			// No body-capture session: synthesise a headers-only capture so
 			// every recorded request carries a snapshot from header upward.
-			cap = &capture.Capture{Reason: "mode:" + snap.Mode, CreatedAt: time.Now()}
+			cap = &capture.Capture{Reason: "mode:" + snap.Mode, Origin: snap.Mode, CreatedAt: time.Now()}
 		}
 	}
 	// Capture attempt headers whenever global headers are enabled or an
@@ -231,8 +245,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 
 	failed := req.Status >= 400 || req.Error != ""
 	if cap != nil && cap.OnError && !failed {
-		// Errors mode, success: keep the header snapshot, drop the bodies.
-		cap = &capture.Capture{Reason: cap.Reason, CreatedAt: cap.CreatedAt}
+		// Errors mode, success: keep the header snapshot, drop the bodies and
+		// with them any claim that SSE frames were retained.
+		cap = &capture.Capture{Reason: cap.Reason, Origin: cap.Origin, CreatedAt: cap.CreatedAt}
 	}
 	if cap != nil && ro.HTTP != nil {
 		budget := newHeaderBudget()
@@ -255,6 +270,23 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	if err := r.store.Insert(ctx, req); err != nil {
 		r.log.Errorf("stats: insert %s: %v", req.ID, err)
 		return err
+	}
+	if r.facts != nil {
+		built := buildToolCallRows(req, fact)
+		if len(built) > 0 {
+			if err := r.store.PutToolCalls(ctx, toolCallRows(built)); err != nil {
+				r.log.Errorf("stats: tool calls %s: %v", req.ID, err)
+			} else if req.ConversationID != "" {
+				for _, b := range built {
+					if b.hasCall {
+						r.facts.MarkToolAuditCall(req.ConversationID, b.row.CallID)
+					}
+					if b.hasResult {
+						r.facts.MarkToolAuditResult(req.ConversationID, b.row.CallID)
+					}
+				}
+			}
+		}
 	}
 	if req.ConversationID != "" && req.ConversationTitle != "" && r.facts != nil {
 		r.facts.MarkConversationTitled(req.ConversationID)

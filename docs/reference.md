@@ -709,6 +709,7 @@ as unconfigured rows until normal rollup retention removes it.
 | `capture.sampleRate` | `0.01` | Sample rate when mode is `sample` |
 | `capture.maxBytes` | `1048576` | Maximum bytes per preview field |
 | `capture.retain` | `24h` | Capture row retention |
+| `toolAudit` | `true` | Structured tool-call and audit-fact extraction |
 
 `stats.capture.mode` is a ladder, `off < header < errors < sample`. `off`
 creates no capture rows. From `header` upward every recorded request gets a
@@ -720,6 +721,21 @@ On-demand capture rules can be created from the Sessions page or
 `POST /api/captures`; they are time/limit-bounded, in-memory, lost on restart,
 and a matching rule still captures bodies for its request in any mode.
 `stats.storeBody` is removed.
+
+`stats.toolAudit` (default `true`) records structured audit facts for every
+forwarded request without storing response bodies: tool calls and their
+results (`request_tool_calls`, paired by call id across turns, capped at 8 KiB
+per argument/result and 256 rows per request), generation parameters
+(`requests.gen_params`), finer usage counters
+(`requests.cache_write_tokens`/`reasoning_tokens`), content-block counts
+(`requests.content_counts`) and a system-prompt fingerprint
+(`requests.system_sha256`/`system_tokens`). Tool rows follow
+`stats.retainRequests` retention. `GET /api/stats/tool-calls?conversation=<id>`
+(or `?request=<id>`) returns the timeline as `{calls, truncatedCalls}`; the
+request detail endpoint surfaces the six audit columns. Set
+`stats.toolAudit: false` to disable extraction entirely. Capture rows also
+carry `capture_origin` (`header`/`errors`/`sample`/`rule`) and `sse_retention`
+(`first_last`); empty means a pre-upgrade row of unknown completeness.
 
 Each snapshot keeps four header maps: `requestHeaders` (client to cuttle),
 `requestHeadersForwarded` (cuttle to upstream), `responseHeadersOriginal`

@@ -76,6 +76,16 @@ type Stats struct {
 	RetainRollups     Duration `yaml:"retainRollups" json:"retainRollups"`
 	Capture           Capture  `yaml:"capture" json:"capture"`
 	ConversationTitle *bool    `yaml:"conversationTitle,omitempty" json:"conversationTitle,omitempty"`
+	ToolAudit         *bool    `yaml:"toolAudit,omitempty" json:"toolAudit,omitempty"`
+}
+
+// ToolAuditValue reports whether structured tool-audit extraction is enabled.
+// Absent (nil) defaults to true.
+func (s Stats) ToolAuditValue() bool {
+	if s.ToolAudit == nil {
+		return true
+	}
+	return *s.ToolAudit
 }
 
 // ConversationTitleValue reports whether first-turn conversation title

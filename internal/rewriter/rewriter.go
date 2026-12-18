@@ -17,6 +17,7 @@ import (
 	"github.com/ginuerzh/cuttle/internal/agent"
 	"github.com/ginuerzh/cuttle/internal/capture"
 	"github.com/ginuerzh/cuttle/internal/effort"
+	"github.com/ginuerzh/cuttle/internal/toolaudit"
 
 	"github.com/ginuerzh/llm-api-converter/engine"
 )
@@ -32,6 +33,12 @@ type Sink interface {
 	AddConversationTitle(sid, title string)
 	HasConversationTitle(sid string) bool
 	IsConversationTitled(conversationID string) bool
+	AddToolAudit(sid string, f toolaudit.Facts)
+	AddUsageDetails(sid string, cacheWrite, reasoning int)
+	HasToolAuditCall(scope, callID string) bool
+	HasToolAuditResult(scope, callID string) bool
+	MarkToolAuditCall(scope, callID string)
+	MarkToolAuditResult(scope, callID string)
 }
 
 // Options configures one route-scoped body rewriter.
@@ -54,9 +61,11 @@ type Options struct {
 	DropStopSequences bool
 	// ConversationTitle enables redacted first-turn user title extraction.
 	ConversationTitle bool
-	Sink              Sink
-	Capture           *capture.Manager
-	Logger            logger.Logger
+	// ToolAudit enables structured tool-call and audit-fact extraction.
+	ToolAudit bool
+	Sink      Sink
+	Capture   *capture.Manager
+	Logger    logger.Logger
 }
 
 // Rewriter is an in-process core/rewriter.Rewriter backed by an engine.
@@ -108,6 +117,9 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			r.opts.Sink.AddConversationTitle(meta.SID, title)
 		}
 	}
+	if isRequest && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
+		r.extractToolAuditRequest(meta, original, convID)
+	}
 	if isRequest && !isCountTokensURI(meta.URI) {
 		b = r.clampRequestEffort(meta, b, ceiling, clientEffort)
 	}
@@ -141,6 +153,11 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			// was delivered whole, so record the terminal even when the
 			// upstream never sent an explicit finish marker.
 			r.opts.Sink.AddStreamState(meta.SID, "", true)
+		}
+		if r.opts.ToolAudit && !isCountTokensURI(meta.URI) {
+			if u := toolaudit.ExtractUsage(b); u.HasAny() {
+				r.opts.Sink.AddUsageDetails(meta.SID, u.CacheWrite, u.Reasoning)
+			}
 		}
 	}
 	if err != nil {
@@ -204,6 +221,13 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		}
 	}
 	r.captureRewrite(meta, original, res.Data, res, attempt)
+	if strings.EqualFold(meta.Direction, "response") && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
+		// Read the client-facing body so response-side call ids match what the
+		// client replays in the next turn's request history.
+		if calls := toolaudit.ExtractResponseCalls(res.Data, meta.SSEPhase); len(calls) > 0 {
+			r.opts.Sink.AddToolAudit(meta.SID, toolaudit.Facts{Calls: calls})
+		}
+	}
 	if clientEffort != "" {
 		res.Effort = clientEffort
 	}
@@ -234,6 +258,34 @@ func (r *Rewriter) clampRequestEffort(meta engine.Meta, body []byte, ceiling, cl
 		"changes":       changes,
 	}).Debugf("clamp effort")
 	return clamped
+}
+
+func (r *Rewriter) extractToolAuditRequest(meta engine.Meta, body []byte, convID string) {
+	f := toolaudit.ExtractRequest(meta.URI, body)
+	filtered := toolaudit.Facts{
+		GenParams:     f.GenParams,
+		ContentCounts: f.ContentCounts,
+		SystemSHA256:  f.SystemSHA256,
+		SystemTokens:  f.SystemTokens,
+	}
+	// Conversationless requests have no scope to deduplicate across turns;
+	// the seen sets stay untouched and the per-request PK upsert keeps rows
+	// idempotent.
+	for _, c := range f.Calls {
+		if convID != "" && r.opts.Sink.HasToolAuditCall(convID, c.CallID) {
+			continue
+		}
+		filtered.Calls = append(filtered.Calls, c)
+	}
+	for _, res := range f.Results {
+		if convID != "" && r.opts.Sink.HasToolAuditResult(convID, res.CallID) {
+			continue
+		}
+		filtered.Results = append(filtered.Results, res)
+	}
+	if filtered.HasAny() {
+		r.opts.Sink.AddToolAudit(meta.SID, filtered)
+	}
 }
 
 func (r *Rewriter) captureRewrite(meta engine.Meta, original, rewritten []byte, res engine.Result, attempt int) {

@@ -45,6 +45,16 @@ type contentBlock struct {
 	Content  json.RawMessage `json:"content"`
 }
 
+// ImageTokens and DocumentTokens are the calibrated flat estimates for one
+// image or document block.
+const (
+	ImageTokens    = imageTokens
+	DocumentTokens = documentTokens
+)
+
+// EstimateText returns the calibrated token estimate for plain text.
+func EstimateText(text string) float64 { return estimateText(text) }
+
 // EstimateAnthropic returns a conservative token estimate for an Anthropic
 // count_tokens request body. It never returns 0.
 func EstimateAnthropic(body []byte, safetyFactor float64) (int, error) {

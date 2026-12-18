@@ -13,6 +13,7 @@ import (
 
 	"github.com/ginuerzh/cuttle/internal/capture"
 	cuttlelogging "github.com/ginuerzh/cuttle/internal/logging"
+	"github.com/ginuerzh/cuttle/internal/toolaudit"
 )
 
 type sinkStub struct {
@@ -24,6 +25,11 @@ type sinkStub struct {
 	markedAt          time.Time
 	title             string
 	titled            map[string]struct{}
+	auditFacts        []toolaudit.Facts
+	usageCW           int
+	usageReasoning    int
+	seenCalls         map[string]bool
+	seenResults       map[string]bool
 }
 
 func (s *sinkStub) Add(_, _, _ string, res engine.Result)               { s.effort = res.Effort }

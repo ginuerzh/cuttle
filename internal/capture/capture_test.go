@@ -307,6 +307,64 @@ func TestHeaderNamesReturnsCopy(t *testing.T) {
 	}
 }
 
+func TestStartSetsOrigin(t *testing.T) {
+	errs := testManager(Policy{Mode: "errors", MaxBytes: 64})
+	if _, ok := errs.Start("s1", "r", "", "", "m"); !ok {
+		t.Fatal("not captured")
+	}
+	if cap, _ := errs.Finish("s1"); cap.Origin != "errors" {
+		t.Fatalf("errors origin = %q", cap.Origin)
+	}
+
+	sample := testManager(Policy{Mode: "sample", SampleRate: 1, MaxBytes: 64})
+	if _, ok := sample.Start("s2", "r", "", "", "m"); !ok {
+		t.Fatal("sample not captured")
+	}
+	if cap, _ := sample.Finish("s2"); cap.Origin != "sample" {
+		t.Fatalf("sample origin = %q", cap.Origin)
+	}
+
+	m := testManager(Policy{Mode: "off", MaxBytes: 64})
+	if _, err := m.AddRule("r", "", "", "", "why", 10, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Start("s3", "r", "", "", "m"); !ok {
+		t.Fatal("rule not captured")
+	}
+	if cap, _ := m.Finish("s3"); cap.Origin != "rule" {
+		t.Fatalf("rule origin = %q", cap.Origin)
+	}
+}
+
+func TestOfferSSESetsFirstLastRetention(t *testing.T) {
+	m := testManager(Policy{Mode: "errors", MaxBytes: 64})
+	if _, ok := m.Start("s1", "r", "", "", "m"); !ok {
+		t.Fatal("not captured")
+	}
+	m.Offer("s1", "response", []byte("data: x"), []byte("data: x"), "start", 0, 0)
+	cap, _ := m.Finish("s1")
+	if cap.SSERetention != "first_last" {
+		t.Fatalf("sse retention = %q, want first_last", cap.SSERetention)
+	}
+}
+
+func TestAttemptResetPreservesOriginResetsRetention(t *testing.T) {
+	m := testManager(Policy{Mode: "errors", MaxBytes: 64})
+	if _, ok := m.Start("s1", "r", "", "", "m"); !ok {
+		t.Fatal("not captured")
+	}
+	m.Offer("s1", "request", []byte("a"), []byte("ra"), "", 0, 0)
+	m.Offer("s1", "response", []byte("data: x"), []byte("data: x"), "start", 0, 0)
+	m.Offer("s1", "request", []byte("a"), []byte("rb"), "", 0, 1)
+	cap, _ := m.Finish("s1")
+	if cap.Origin != "errors" {
+		t.Fatalf("origin after reset = %q, want errors", cap.Origin)
+	}
+	if cap.SSERetention != "" {
+		t.Fatalf("retention after reset = %q, want empty", cap.SSERetention)
+	}
+}
+
 func TestRuleReasonInCapture(t *testing.T) {
 	m := testManager(Policy{Mode: "off", MaxBytes: 64})
 	if _, err := m.AddRule("fast", "", "", "claude-*", "investigate", 10, time.Hour); err != nil {
