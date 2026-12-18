@@ -88,6 +88,13 @@ type Capture struct {
 	RequestHeadersForwarded map[string]string `json:"requestHeadersForwarded,omitempty"`
 	ResponseHeadersOriginal map[string]string `json:"responseHeadersOriginal,omitempty"`
 	ResponseHeaders         map[string]string `json:"responseHeaders,omitempty"`
+	// Origin freezes which capture path claimed the request: header, errors,
+	// sample or rule. Empty means a legacy row with unknown origin.
+	Origin string `json:"captureOrigin,omitempty"`
+	// SSERetention records how much of the SSE stream was kept: first_last
+	// for the current first/last previews. Empty means unknown/legacy or no
+	// SSE stream captured.
+	SSERetention string `json:"sseRetention,omitempty"`
 	// TruncatedFields lists the preview fields clipped to Policy.MaxBytes.
 	TruncatedFields []string  `json:"truncatedFields,omitempty"`
 	SSIEvents       int       `json:"sseEvents,omitempty"`

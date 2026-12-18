@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	maxConversationTurns  = 1000
-	compactionMinPrevIn   = 20_000
-	compactionDropNum     = 6 // 60%
-	compactionDropDen     = 10
+	maxConversationTurns = 1000
+	compactionMinPrevIn  = 20_000
+	compactionDropNum    = 6 // 60%
+	compactionDropDen    = 10
 )
 
 // ConversationSummary aggregates one multi-turn conversation in a filtered window.

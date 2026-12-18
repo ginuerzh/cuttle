@@ -58,17 +58,24 @@ type Request struct {
 	// Subagent and SubagentSource classify the caller: whether the request
 	// carried a subagent marker and which client's marker matched. They stay
 	// out of JSON so only the request detail can surface them.
-	Subagent          bool             `json:"-"`
-	SubagentSource    string           `json:"-"`
-	ConversationID    string           `json:"conversationId,omitempty"`
-	AgentID           string           `json:"agentId,omitempty"`
-	ConversationTitle string           `json:"conversationTitle,omitempty"`
-	FinishReason   string           `json:"finishReason,omitempty"`
-	BytesIn        uint64           `json:"bytesIn"`
-	BytesOut       uint64           `json:"bytesOut"`
-	HasCapture     bool             `json:"hasCapture,omitempty"`
-	HasBodyCapture bool             `json:"hasBodyCapture,omitempty"`
-	Capture        *capture.Capture `json:"capture,omitempty"`
+	Subagent          bool   `json:"-"`
+	SubagentSource    string `json:"-"`
+	ConversationID    string `json:"conversationId,omitempty"`
+	AgentID           string `json:"agentId,omitempty"`
+	ConversationTitle string `json:"conversationTitle,omitempty"`
+	// Audit extracts stay out of list JSON; the request detail surfaces them.
+	CacheWriteTokens int64            `json:"-"`
+	ReasoningTokens  int64            `json:"-"`
+	GenParams        string           `json:"-"`
+	ContentCounts    string           `json:"-"`
+	SystemSHA256     string           `json:"-"`
+	SystemTokens     int64            `json:"-"`
+	FinishReason     string           `json:"finishReason,omitempty"`
+	BytesIn          uint64           `json:"bytesIn"`
+	BytesOut         uint64           `json:"bytesOut"`
+	HasCapture       bool             `json:"hasCapture,omitempty"`
+	HasBodyCapture   bool             `json:"hasBodyCapture,omitempty"`
+	Capture          *capture.Capture `json:"capture,omitempty"`
 	// Attempts holds the discarded attempts of this client request when it
 	// arrived for recording; it is never selected back into Request.
 	Attempts []Attempt `json:"attempts,omitempty"`
@@ -117,9 +124,9 @@ type Filter struct {
 	// success on a short, text-only stop. It is a heuristic (see
 	// earlyFinishMaxTokens) and documented as such; the exact filters stay
 	// available for anyone who wants to tighten it.
-	EarlyFinish         bool
-	Limit               int
-	Offset              int
+	EarlyFinish bool
+	Limit       int
+	Offset      int
 }
 
 // Group is an aggregated bucket.
@@ -354,6 +361,26 @@ func (s *Store) migrate(fresh bool) error {
 			updated_at INTEGER NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_updated_at ON conversations(updated_at)`,
+		`CREATE TABLE IF NOT EXISTS request_tool_calls (
+			scope              TEXT NOT NULL,
+			call_id            TEXT NOT NULL,
+			request_id         TEXT NOT NULL DEFAULT '',
+			conversation_id    TEXT NOT NULL DEFAULT '',
+			agent_id           TEXT NOT NULL DEFAULT '',
+			tool_name          TEXT NOT NULL DEFAULT '',
+			arguments          TEXT NOT NULL DEFAULT '',
+			arguments_truncated INTEGER NOT NULL DEFAULT 0,
+			result             TEXT NOT NULL DEFAULT '',
+			result_truncated   INTEGER NOT NULL DEFAULT 0,
+			result_request_id  TEXT NOT NULL DEFAULT '',
+			is_error           INTEGER NOT NULL DEFAULT 0,
+			pairing            TEXT NOT NULL DEFAULT '',
+			ts                 INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (scope, call_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_conv ON request_tool_calls(conversation_id, ts)`,
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_req ON request_tool_calls(request_id, ts)`,
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_name ON request_tool_calls(tool_name, ts)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
@@ -361,32 +388,38 @@ func (s *Store) migrate(fresh bool) error {
 		}
 	}
 	if err := s.ensureColumns("requests", map[string]string{
-		"route":            "TEXT NOT NULL DEFAULT ''",
-		"client_model":     "TEXT NOT NULL DEFAULT ''",
-		"node":             "TEXT NOT NULL DEFAULT ''",
-		"inbound_protocol": "TEXT NOT NULL DEFAULT ''",
-		"uri":              "TEXT NOT NULL DEFAULT ''",
-		"method":           "TEXT NOT NULL DEFAULT ''",
-		"client_ip":        "TEXT NOT NULL DEFAULT ''",
-		"user_agent":       "TEXT NOT NULL DEFAULT ''",
-		"upstream":         "TEXT NOT NULL DEFAULT ''",
-		"client_status":    "INTEGER NOT NULL DEFAULT 0",
-		"finish_reason":    "TEXT NOT NULL DEFAULT ''",
-		"saw_done":         "INTEGER NOT NULL DEFAULT 0",
-		"truncated":        "INTEGER NOT NULL DEFAULT 0",
-		"error_stage":      "TEXT NOT NULL DEFAULT ''",
-		"error_direction":  "TEXT NOT NULL DEFAULT ''",
-		"error_class":      "TEXT NOT NULL DEFAULT ''",
-		"sse_phase":        "TEXT NOT NULL DEFAULT ''",
-		"event_index":      "INTEGER NOT NULL DEFAULT 0",
-		"ttft_ms":          "INTEGER NOT NULL DEFAULT 0",
-		"seq":              "INTEGER NOT NULL DEFAULT 0",
-		"gateway_key":      "TEXT NOT NULL DEFAULT ''",
-		"retries":          "INTEGER NOT NULL DEFAULT 0",
-		"subagent":         "INTEGER NOT NULL DEFAULT 0",
-		"subagent_source":  "TEXT NOT NULL DEFAULT ''",
-		"conversation_id":  "TEXT NOT NULL DEFAULT ''",
-		"agent_id":         "TEXT NOT NULL DEFAULT ''",
+		"route":              "TEXT NOT NULL DEFAULT ''",
+		"client_model":       "TEXT NOT NULL DEFAULT ''",
+		"node":               "TEXT NOT NULL DEFAULT ''",
+		"inbound_protocol":   "TEXT NOT NULL DEFAULT ''",
+		"uri":                "TEXT NOT NULL DEFAULT ''",
+		"method":             "TEXT NOT NULL DEFAULT ''",
+		"client_ip":          "TEXT NOT NULL DEFAULT ''",
+		"user_agent":         "TEXT NOT NULL DEFAULT ''",
+		"upstream":           "TEXT NOT NULL DEFAULT ''",
+		"client_status":      "INTEGER NOT NULL DEFAULT 0",
+		"finish_reason":      "TEXT NOT NULL DEFAULT ''",
+		"saw_done":           "INTEGER NOT NULL DEFAULT 0",
+		"truncated":          "INTEGER NOT NULL DEFAULT 0",
+		"error_stage":        "TEXT NOT NULL DEFAULT ''",
+		"error_direction":    "TEXT NOT NULL DEFAULT ''",
+		"error_class":        "TEXT NOT NULL DEFAULT ''",
+		"sse_phase":          "TEXT NOT NULL DEFAULT ''",
+		"event_index":        "INTEGER NOT NULL DEFAULT 0",
+		"ttft_ms":            "INTEGER NOT NULL DEFAULT 0",
+		"seq":                "INTEGER NOT NULL DEFAULT 0",
+		"gateway_key":        "TEXT NOT NULL DEFAULT ''",
+		"retries":            "INTEGER NOT NULL DEFAULT 0",
+		"subagent":           "INTEGER NOT NULL DEFAULT 0",
+		"subagent_source":    "TEXT NOT NULL DEFAULT ''",
+		"conversation_id":    "TEXT NOT NULL DEFAULT ''",
+		"agent_id":           "TEXT NOT NULL DEFAULT ''",
+		"cache_write_tokens": "INTEGER NOT NULL DEFAULT 0",
+		"reasoning_tokens":   "INTEGER NOT NULL DEFAULT 0",
+		"gen_params":         "TEXT NOT NULL DEFAULT ''",
+		"content_counts":     "TEXT NOT NULL DEFAULT ''",
+		"system_sha256":      "TEXT NOT NULL DEFAULT ''",
+		"system_tokens":      "INTEGER NOT NULL DEFAULT 0",
 	}); err != nil {
 		return err
 	}
@@ -403,6 +436,8 @@ func (s *Store) migrate(fresh bool) error {
 		"response_headers":          "TEXT NOT NULL DEFAULT '{}'",
 		"has_body":                  "INTEGER NOT NULL DEFAULT 0",
 		"truncated_fields":          "TEXT NOT NULL DEFAULT ''",
+		"capture_origin":            "TEXT NOT NULL DEFAULT ''",
+		"sse_retention":             "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -1014,15 +1049,17 @@ func (s *Store) Insert(ctx context.Context, r Request) error {
 		 effort, status, error, error_class, duration_ms, ttft_ms,
 		 input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		 uri, method, client_ip, user_agent, upstream, client_status,
-		 finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
+		 cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, seq, r.SID, r.TS.UnixMilli(), r.Model, r.ClientModel, r.Provider, r.Route, r.Node, r.GatewayKey,
 		r.Protocol, r.InboundProtocol, r.ErrorStage, r.ErrorDirection, r.SSEPhase, r.EventIndex,
 		r.Effort, r.Status, r.Error, r.ErrorClass, r.DurationMS, r.TTFTMS,
 		r.InputTokens, r.OutputTokens, r.CachedTokens, boolInt(r.Stream), int64(r.BytesIn), int64(r.BytesOut),
 		r.URI, r.Method, r.ClientIP, r.UserAgent, r.Upstream, r.ClientStatus,
 		r.FinishReason, boolInt(r.SawDone), boolInt(r.Truncated), r.Retries,
-		boolInt(r.Subagent), r.SubagentSource, r.ConversationID, r.AgentID)
+		boolInt(r.Subagent), r.SubagentSource, r.ConversationID, r.AgentID,
+		r.CacheWriteTokens, r.ReasoningTokens, r.GenParams, r.ContentCounts, r.SystemSHA256, r.SystemTokens)
 	if err != nil {
 		return err
 	}
@@ -1147,6 +1184,7 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
+		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens,
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests` + where + ` ORDER BY ts DESC LIMIT ? OFFSET ?`
@@ -1168,6 +1206,7 @@ func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
+		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens,
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests WHERE request_id = ?`
@@ -1215,8 +1254,8 @@ func (s *Store) PutCapture(ctx context.Context, requestID string, c *capture.Cap
 		 sse_first_original, sse_first_rewritten, sse_last_original, sse_last_rewritten,
 		 request_sha256, response_sha256, request_headers, request_headers_forwarded,
 		 response_headers_original, response_headers, has_body, truncated_fields,
-		 sse_events, reason, created_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 sse_events, reason, created_at, capture_origin, sse_retention)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(request_id) DO UPDATE SET
 			request_original=excluded.request_original,
 			request_rewritten=excluded.request_rewritten,
@@ -1236,13 +1275,15 @@ func (s *Store) PutCapture(ctx context.Context, requestID string, c *capture.Cap
 			truncated_fields=excluded.truncated_fields,
 			sse_events=excluded.sse_events,
 			reason=excluded.reason,
-			created_at=excluded.created_at`,
+			created_at=excluded.created_at,
+			capture_origin=excluded.capture_origin,
+			sse_retention=excluded.sse_retention`,
 		requestID, c.RequestOriginal, c.RequestRewritten, c.ResponseOriginal, c.ResponseRewritten,
 		c.SSEFirstOriginal, c.SSEFirstRewritten, c.SSELastOriginal, c.SSELastRewritten,
 		c.RequestSHA256, c.ResponseSHA256, marshalHeaders(c.RequestHeaders), marshalHeaders(c.RequestHeadersForwarded),
 		marshalHeaders(c.ResponseHeadersOriginal), marshalHeaders(c.ResponseHeaders), boolInt(hasBody),
 		marshalTruncated(c.TruncatedFields),
-		c.SSIEvents, c.Reason, created.UnixMilli())
+		c.SSIEvents, c.Reason, created.UnixMilli(), c.Origin, c.SSERetention)
 	return err
 }
 
@@ -1277,12 +1318,12 @@ func (s *Store) GetCapture(ctx context.Context, requestID string) (*capture.Capt
 		response_original, response_rewritten, sse_first_original, sse_first_rewritten,
 		sse_last_original, sse_last_rewritten, request_sha256, response_sha256,
 		request_headers, request_headers_forwarded, response_headers_original, response_headers,
-		truncated_fields, sse_events, reason, created_at
+		truncated_fields, sse_events, reason, created_at, capture_origin, sse_retention
 		FROM request_captures WHERE request_id = ?`, requestID).Scan(
 		&c.RequestOriginal, &c.RequestRewritten, &c.ResponseOriginal, &c.ResponseRewritten,
 		&c.SSEFirstOriginal, &c.SSEFirstRewritten, &c.SSELastOriginal, &c.SSELastRewritten,
 		&c.RequestSHA256, &c.ResponseSHA256, &reqHeaders, &reqHeadersForwarded, &respHeadersOriginal, &respHeaders,
-		&truncatedFields, &c.SSIEvents, &c.Reason, &created)
+		&truncatedFields, &c.SSIEvents, &c.Reason, &created, &c.Origin, &c.SSERetention)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1334,7 +1375,9 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 			&r.Effort, &r.Status, &r.Error, &r.ErrorClass, &r.DurationMS, &r.TTFTMS, &r.InputTokens, &r.OutputTokens, &r.CachedTokens,
 			&stream, &bytesIn, &bytesOut,
 			&r.URI, &r.Method, &r.ClientIP, &r.UserAgent, &r.Upstream, &r.ClientStatus,
-			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &r.ConversationID, &r.AgentID, &hasCapture, &hasBodyCapture); err != nil {
+			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &r.ConversationID, &r.AgentID,
+			&r.CacheWriteTokens, &r.ReasoningTokens, &r.GenParams, &r.ContentCounts, &r.SystemSHA256, &r.SystemTokens,
+			&hasCapture, &hasBodyCapture); err != nil {
 			return nil, err
 		}
 		r.TS = time.UnixMilli(ts).UTC()
@@ -1440,6 +1483,10 @@ func (s *Store) Cleanup(ctx context.Context, requestsBefore, rollupsBefore, capt
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM request_attempts WHERE ts < ?`,
+		requestsBefore.UnixMilli()); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM request_tool_calls WHERE ts < ?`,
 		requestsBefore.UnixMilli()); err != nil {
 		return err
 	}

@@ -186,12 +186,12 @@
 - [ ] **Step 5: Commit** `feat(stats): add tool call table, audit columns and capture markers`.
 
 **Implementation record — Task 6**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `80205560`
+- Files changed: internal/stats/store.go, internal/stats/toolcalls.go (new), internal/stats/toolcalls_test.go (new), internal/capture/capture.go
+- Tests/commands + results: `GOWORK=off go test ./internal/stats -run 'ToolCall|Audit|CaptureMarker|OldDBCapture' -count=1` RED → GREEN; `GOWORK=off go test ./internal/stats ./internal/capture -count=1` PASS
+- Review findings/fixes: none
+- Deferred/limitations: per-request row cap (256) and truncation flagging left to Task 7 recorder; rollups unchanged per spec
 
 ---
 
