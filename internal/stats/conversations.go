@@ -77,6 +77,7 @@ type ConversationTurn struct {
 	CachedTokens   int64     `json:"cachedTokens"`
 	Retries        int       `json:"retries,omitempty"`
 	FinishReason   string    `json:"finishReason,omitempty"`
+	AuditState     string    `json:"auditState,omitempty"`
 	Truncated      bool      `json:"truncated,omitempty"`
 	CompactionDrop bool      `json:"compactionDrop,omitempty"`
 	InWindow       bool      `json:"inWindow"`
@@ -304,7 +305,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 		request_id, ts, subagent, agent_id, client_model, model, node, provider,
 		status, error, error_class, duration_ms, ttft_ms,
 		input_tokens, output_tokens, cached_tokens, retries,
-		finish_reason, truncated, user_agent
+		finish_reason, tool_audit_state, truncated, user_agent
 		FROM requests
 		WHERE conversation_id = ?
 		ORDER BY ts ASC, seq ASC
@@ -353,6 +354,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 			&turn.CachedTokens,
 			&turn.Retries,
 			&turn.FinishReason,
+			&turn.AuditState,
 			&truncated,
 			&ua,
 		); err != nil {

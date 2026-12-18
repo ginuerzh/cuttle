@@ -119,6 +119,7 @@ type requestView struct {
 	ContentCounts    string `json:"contentCounts,omitempty"`
 	SystemSHA256     string `json:"systemSha256,omitempty"`
 	SystemTokens     *int64 `json:"systemTokens,omitempty"`
+	AuditState       string `json:"auditState,omitempty"`
 }
 
 // withAudit exposes the row's audit extracts for the detail payload.
@@ -138,6 +139,7 @@ func (v *requestView) withAudit() {
 		st := v.Request.SystemTokens
 		v.SystemTokens = &st
 	}
+	v.AuditState = v.Request.ToolAuditState
 }
 
 // withSubagent exposes the row's class fields for the detail payload. The

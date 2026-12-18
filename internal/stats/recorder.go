@@ -15,6 +15,7 @@ import (
 
 	"github.com/ginuerzh/cuttle/internal/agent"
 	"github.com/ginuerzh/cuttle/internal/capture"
+	"github.com/ginuerzh/cuttle/internal/toolaudit"
 )
 
 // Recorder implements core/recorder.Recorder for the forward handler.
@@ -198,6 +199,7 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 			req.TTFTMS = ttft.Milliseconds()
 		}
 		req.FinishReason = fact.FinishReason
+		req.ToolAuditState = fact.ToolAuditState
 		req.SawDone = fact.SawDone
 		if req.Error == "" && fact.UpstreamError != "" {
 			req.Error = fact.UpstreamError
@@ -218,6 +220,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 	}
 	req.CacheWriteTokens = int64(fact.CacheWriteTokens)
 	req.ReasoningTokens = int64(fact.ReasoningTokens)
+	if req.ToolAuditState == "" {
+		req.ToolAuditState = toolaudit.AuditStateUnavailable
+	}
 	req.ErrorClass = ClassifyError(req.Status, req.Error, req.ErrorStage)
 	req.ClientStatus = req.Status
 	if req.ClientStatus == 0 && req.Error != "" {

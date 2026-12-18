@@ -34,6 +34,7 @@ type Sink interface {
 	HasConversationTitle(sid string) bool
 	IsConversationTitled(conversationID string) bool
 	AddToolAudit(sid string, f toolaudit.Facts)
+	AddToolAuditState(sid, state string)
 	AddUsageDetails(sid string, cacheWrite, reasoning int)
 	HasToolAuditCall(scope, callID string) bool
 	HasToolAuditResult(scope, callID string) bool
@@ -116,6 +117,15 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		if title := extractConversationTitle(meta.URI, original); title != "" {
 			r.opts.Sink.AddConversationTitle(meta.SID, title)
 		}
+	}
+	if isRequest && r.opts.Sink != nil {
+		state := toolaudit.AuditStateOff
+		if isCountTokensURI(meta.URI) {
+			state = toolaudit.AuditStateSkipped
+		} else if r.opts.ToolAudit {
+			state = toolaudit.AuditStateOK
+		}
+		r.opts.Sink.AddToolAuditState(meta.SID, state)
 	}
 	if isRequest && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
 		r.extractToolAuditRequest(meta, original, convID)

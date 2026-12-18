@@ -26,6 +26,7 @@ type sinkStub struct {
 	title             string
 	titled            map[string]struct{}
 	auditFacts        []toolaudit.Facts
+	auditStates       []string
 	usageCW           int
 	usageReasoning    int
 	seenCalls         map[string]bool

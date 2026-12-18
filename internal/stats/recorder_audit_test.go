@@ -81,6 +81,36 @@ func TestRecorderWritesToolCallsAndAuditColumns(t *testing.T) {
 	}
 }
 
+func TestRecorderWritesToolAuditState(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+
+	facts.AddToolAuditState("audit-ok", toolaudit.AuditStateOK)
+	facts.AddToolAuditState("audit-off", toolaudit.AuditStateOff)
+
+	rec := NewRecorder(s, facts, nil, nil)
+	for _, sid := range []string{"audit-ok", "audit-off", "audit-none"} {
+		if err := rec.Record(ctx, auditPayload(t, sid, false)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{
+		"audit-ok":   toolaudit.AuditStateOK,
+		"audit-off":  toolaudit.AuditStateOff,
+		"audit-none": toolaudit.AuditStateUnavailable,
+	}
+	for sid, state := range want {
+		row, err := s.Get(ctx, sid)
+		if err != nil || row == nil {
+			t.Fatalf("get %s = %+v, %v", sid, row, err)
+		}
+		if row.ToolAuditState != state {
+			t.Fatalf("%s ToolAuditState = %q, want %q", sid, row.ToolAuditState, state)
+		}
+	}
+}
+
 func TestRecorderCapsAndTruncatesToolCalls(t *testing.T) {
 	s := newStore(t)
 	facts := NewFacts()

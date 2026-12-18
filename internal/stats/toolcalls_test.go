@@ -129,6 +129,90 @@ func TestRequestAuditColumnsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRequestToolAuditStateRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	req := Request{
+		ID: "r-state", SID: "s-state", TS: base, Provider: "p", Model: "m", Status: 200,
+		ConversationID: "conv-state", ToolAuditState: "ok",
+	}
+	if err := s.Insert(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, "r-state")
+	if err != nil || got == nil {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	if got.ToolAuditState != "ok" {
+		t.Fatalf("Get ToolAuditState = %q, want ok", got.ToolAuditState)
+	}
+	list, err := s.Query(ctx, Filter{ConversationID: "conv-state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ToolAuditState != "ok" {
+		t.Fatalf("Query = %+v, want one ok row", list)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "toolAuditState") {
+		t.Fatalf("request JSON leaked toolAuditState: %s", b)
+	}
+	detail, err := s.ConversationDetail(ctx, "conv-state", base.Add(-time.Hour), base.Add(time.Hour))
+	if err != nil || detail == nil {
+		t.Fatalf("detail = %+v, %v", detail, err)
+	}
+	if len(detail.TurnsList) != 1 || detail.TurnsList[0].AuditState != "ok" {
+		t.Fatalf("turns = %+v, want one ok turn", detail.TurnsList)
+	}
+}
+
+func TestOldDBToolAuditStateDefaultEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.sqlite")
+	ctx := context.Background()
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+
+	seed, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Insert(ctx, Request{ID: "old", TS: base, Provider: "p", Model: "m"}); err != nil {
+		seed.Close()
+		t.Fatal(err)
+	}
+	if _, err := seed.db.Exec(`ALTER TABLE requests DROP COLUMN tool_audit_state`); err != nil {
+		seed.Close()
+		t.Fatalf("drop tool_audit_state: %v", err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+
+	row, err := s.Get(ctx, "old")
+	if err != nil || row == nil {
+		t.Fatalf("get old = %+v, %v", row, err)
+	}
+	if row.ToolAuditState != "" {
+		t.Fatalf("old ToolAuditState = %q, want empty", row.ToolAuditState)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('requests') WHERE name = 'tool_audit_state'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("tool_audit_state column count = %d, want 1", n)
+	}
+}
+
 func TestOldDBCaptureMarkersUnknown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stats.sqlite")
 	db, err := sql.Open("sqlite", path)
