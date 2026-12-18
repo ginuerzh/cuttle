@@ -45,6 +45,8 @@ stats:
     sampleRate: 0.01
     maxBytes: 32768
     retain: 24h
+  # Structured tool-call and audit-fact extraction (default true).
+  # toolAudit: true
 
 # Level can be changed at runtime with SIGHUP or an admin config save. Format
 # is fixed at startup; changing it requires a restart.

@@ -262,9 +262,9 @@
 - [ ] **Step 3: Commit** `docs: document stats.toolAudit and tool-call audit storage`.
 
 **Implementation record — Task 9**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18, complete
+- Repo + commit: cuttle `722855d6`
+- Files changed: docs/reference.md, example.yaml
+- Tests/commands + results: `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` PASS (all packages, incl. config example.yaml load test)
+- Review findings/fixes: none
+- Deferred/limitations: README user guide not touched beyond reference.md (reference is the documented user-guide home per repo note)
