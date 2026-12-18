@@ -3,6 +3,7 @@
 package toolaudit
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -276,6 +277,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 		for _, m := range env.Messages {
 			counter.blocks(m.Content)
 		}
+		appendAnthropicCalls(&f, env.Messages)
 		f.GenParams = marshalParams(GenerationParams{
 			MaxTokens: env.MaxTokens, Temperature: env.Temp, TopP: env.TopP,
 			HasStop: nonEmptyRaw(env.Stop), ToolChoice: normalizeToolChoice(env.Choice),
@@ -305,6 +307,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 				}
 			}
 		}
+		appendChatCalls(&f, env.Messages)
 		maxTokens := env.MaxTokens
 		if maxTokens == nil {
 			maxTokens = env.MaxComp
@@ -329,23 +332,35 @@ func ExtractRequest(uri string, body []byte) Facts {
 		if env.Instructions != "" {
 			systemParts = append(systemParts, env.Instructions)
 		}
-		counter.blocks(env.Input)
-		var items []struct {
-			Type    string          `json:"type"`
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		}
-		if len(env.Input) > 0 && strings.TrimSpace(string(env.Input))[0] == '[' {
-			if json.Unmarshal(env.Input, &items) == nil {
+		inputTrimmed := bytes.TrimSpace(env.Input)
+		if len(inputTrimmed) > 0 && inputTrimmed[0] == '[' {
+			var items []responsesItem
+			if json.Unmarshal(inputTrimmed, &items) == nil {
 				for _, it := range items {
-					counter.blocks(it.Content)
+					if len(bytes.TrimSpace(it.Content)) > 0 {
+						counter.blocks(it.Content)
+					} else {
+						switch it.Type {
+						case "input_text", "text":
+							counter.addText(it.Text)
+						case "input_image":
+							counter.addImage()
+						case "input_file":
+							counter.addDocument()
+						case "reasoning":
+							counter.addThinking(it.Text)
+						}
+					}
 					if strings.EqualFold(it.Role, "system") || strings.EqualFold(it.Role, "developer") {
 						for _, t := range rawSystemTexts(it.Content) {
 							systemParts = append(systemParts, t)
 						}
 					}
 				}
+				appendResponsesCalls(&f, items)
 			}
+		} else if len(inputTrimmed) > 0 {
+			counter.blocks(env.Input)
 		}
 		f.GenParams = marshalParams(GenerationParams{
 			MaxTokens: env.MaxOutput, Temperature: env.Temp, TopP: env.TopP,
@@ -364,10 +379,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 					Text string `json:"text"`
 				} `json:"parts"`
 			} `json:"system_instruction"`
-			Contents []struct {
-				Role  string            `json:"role"`
-				Parts []json.RawMessage `json:"parts"`
-			} `json:"contents"`
+			Contents         []geminiContent `json:"contents"`
 			GenerationConfig struct {
 				MaxOutputTokens *int     `json:"maxOutputTokens"`
 				Temperature     *float64 `json:"temperature"`
@@ -394,20 +406,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 			}
 		}
 		for _, c := range env.Contents {
-			for _, raw := range c.Parts {
-				var part struct {
-					Text       string `json:"text"`
-					Thought    bool   `json:"thought"`
-					InlineData *struct {
-						MimeType string `json:"mimeType"`
-					} `json:"inlineData"`
-					FileData *struct {
-						MimeType string `json:"mimeType"`
-					} `json:"fileData"`
-				}
-				if json.Unmarshal(raw, &part) != nil {
-					continue
-				}
+			for _, part := range c.Parts {
 				switch {
 				case part.Thought:
 					counter.addThinking(part.Text)
@@ -420,6 +419,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 				}
 			}
 		}
+		appendGeminiCalls(&f, env.Contents)
 		mode := ""
 		if env.ToolConfig != nil {
 			mode = env.ToolConfig.FunctionCallingConfig.Mode
@@ -439,21 +439,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 	}
 	f.ContentCounts = marshalCounts(counter.ContentCounts)
 
-	// Request-side tool calls and results are added by request_calls.go.
-	appendRequestCalls(&f, proto, body)
-
 	return f
-}
-
-type anthropicMsg struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-}
-
-type chatMsg struct {
-	Role             string          `json:"role"`
-	Content          json.RawMessage `json:"content"`
-	ReasoningContent string          `json:"reasoning_content"`
 }
 
 func countMedia(counter *contentCounter, mime string) {

@@ -158,9 +158,6 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			if u := toolaudit.ExtractUsage(b); u.HasAny() {
 				r.opts.Sink.AddUsageDetails(meta.SID, u.CacheWrite, u.Reasoning)
 			}
-			if calls := toolaudit.ExtractResponseCalls(b, meta.SSEPhase); len(calls) > 0 {
-				r.opts.Sink.AddToolAudit(meta.SID, toolaudit.Facts{Calls: calls})
-			}
 		}
 	}
 	if err != nil {
@@ -224,6 +221,13 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		}
 	}
 	r.captureRewrite(meta, original, res.Data, res, attempt)
+	if strings.EqualFold(meta.Direction, "response") && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
+		// Read the client-facing body so response-side call ids match what the
+		// client replays in the next turn's request history.
+		if calls := toolaudit.ExtractResponseCalls(res.Data, meta.SSEPhase); len(calls) > 0 {
+			r.opts.Sink.AddToolAudit(meta.SID, toolaudit.Facts{Calls: calls})
+		}
+	}
 	if clientEffort != "" {
 		res.Effort = clientEffort
 	}
@@ -257,10 +261,6 @@ func (r *Rewriter) clampRequestEffort(meta engine.Meta, body []byte, ceiling, cl
 }
 
 func (r *Rewriter) extractToolAuditRequest(meta engine.Meta, body []byte, convID string) {
-	scope := convID
-	if scope == "" {
-		scope = "req:" + meta.SID
-	}
 	f := toolaudit.ExtractRequest(meta.URI, body)
 	filtered := toolaudit.Facts{
 		GenParams:     f.GenParams,
@@ -268,14 +268,17 @@ func (r *Rewriter) extractToolAuditRequest(meta engine.Meta, body []byte, convID
 		SystemSHA256:  f.SystemSHA256,
 		SystemTokens:  f.SystemTokens,
 	}
+	// Conversationless requests have no scope to deduplicate across turns;
+	// the seen sets stay untouched and the per-request PK upsert keeps rows
+	// idempotent.
 	for _, c := range f.Calls {
-		if r.opts.Sink.HasToolAuditCall(scope, c.CallID) {
+		if convID != "" && r.opts.Sink.HasToolAuditCall(convID, c.CallID) {
 			continue
 		}
 		filtered.Calls = append(filtered.Calls, c)
 	}
 	for _, res := range f.Results {
-		if r.opts.Sink.HasToolAuditResult(scope, res.CallID) {
+		if convID != "" && r.opts.Sink.HasToolAuditResult(convID, res.CallID) {
 			continue
 		}
 		filtered.Results = append(filtered.Results, res)

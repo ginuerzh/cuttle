@@ -22,7 +22,8 @@ func compactJSON(raw []byte) string {
 }
 
 // contentText flattens a string-or-blocks content field into plain text, joining
-// block texts with a newline so multi-block tool results stay readable.
+// block texts with a newline so multi-block tool results stay readable. Other
+// JSON values (notably object-shaped tool results) are preserved verbatim.
 func contentText(raw json.RawMessage) string {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -50,32 +51,72 @@ func contentText(raw json.RawMessage) string {
 			return strings.Join(parts, "\n")
 		}
 	}
-	return ""
+	return compactJSON(trimmed)
 }
 
-func appendRequestCalls(f *Facts, proto string, body []byte) {
-	switch proto {
-	case "anthropic":
-		extractAnthropicCalls(f, body)
-	case "chat":
-		extractChatCalls(f, body)
-	case "responses":
-		extractResponsesCalls(f, body)
-	case "gemini":
-		extractGeminiCalls(f, body)
-	}
+type anthropicMsg struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
 }
 
-func extractAnthropicCalls(f *Facts, body []byte) {
-	var env struct {
-		Messages []struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	if json.Unmarshal(body, &env) != nil {
-		return
-	}
-	for _, m := range env.Messages {
+type chatMsg struct {
+	Role             string          `json:"role"`
+	Content          json.RawMessage `json:"content"`
+	ReasoningContent string          `json:"reasoning_content"`
+	ToolCallID       string          `json:"tool_call_id"`
+	Name             string          `json:"name"`
+	ToolCalls        []struct {
+		ID       string `json:"id"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+	FunctionCall *struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function_call"`
+}
+
+type responsesItem struct {
+	Type      string          `json:"type"`
+	Role      string          `json:"role"`
+	Text      string          `json:"text"`
+	Content   json.RawMessage `json:"content"`
+	CallID    string          `json:"call_id"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Arguments string          `json:"arguments"`
+	Input     json.RawMessage `json:"input"`
+	Output    json.RawMessage `json:"output"`
+}
+
+type geminiPart struct {
+	Text       string `json:"text"`
+	Thought    bool   `json:"thought"`
+	InlineData *struct {
+		MimeType string `json:"mimeType"`
+	} `json:"inlineData"`
+	FileData *struct {
+		MimeType string `json:"mimeType"`
+	} `json:"fileData"`
+	FunctionCall *struct {
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	} `json:"functionCall"`
+	FunctionResponse *struct {
+		Name     string          `json:"name"`
+		Response json.RawMessage `json:"response"`
+	} `json:"functionResponse"`
+}
+
+type geminiContent struct {
+	Role  string       `json:"role"`
+	Parts []geminiPart `json:"parts"`
+}
+
+func appendAnthropicCalls(f *Facts, msgs []anthropicMsg) {
+	for _, m := range msgs {
 		trimmed := bytes.TrimSpace(m.Content)
 		if len(trimmed) == 0 || trimmed[0] != '[' {
 			continue
@@ -111,32 +152,10 @@ func extractAnthropicCalls(f *Facts, body []byte) {
 	}
 }
 
-func extractChatCalls(f *Facts, body []byte) {
-	var env struct {
-		Messages []struct {
-			Role       string          `json:"role"`
-			Content    json.RawMessage `json:"content"`
-			ToolCallID string          `json:"tool_call_id"`
-			Name       string          `json:"name"`
-			ToolCalls  []struct {
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-			FunctionCall *struct {
-				Name      string `json:"name"`
-				Arguments string `json:"arguments"`
-			} `json:"function_call"`
-		} `json:"messages"`
-	}
-	if json.Unmarshal(body, &env) != nil {
-		return
-	}
+func appendChatCalls(f *Facts, msgs []chatMsg) {
 	legacyOrdinal := 0
 	legacyByName := map[string][]string{}
-	for _, m := range env.Messages {
+	for _, m := range msgs {
 		for _, tc := range m.ToolCalls {
 			f.Calls = append(f.Calls, Call{
 				CallID:    tc.ID,
@@ -174,29 +193,7 @@ func extractChatCalls(f *Facts, body []byte) {
 	}
 }
 
-func extractResponsesCalls(f *Facts, body []byte) {
-	var env struct {
-		Input json.RawMessage `json:"input"`
-	}
-	if json.Unmarshal(body, &env) != nil {
-		return
-	}
-	trimmed := bytes.TrimSpace(env.Input)
-	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return
-	}
-	var items []struct {
-		Type      string          `json:"type"`
-		CallID    string          `json:"call_id"`
-		ID        string          `json:"id"`
-		Name      string          `json:"name"`
-		Arguments string          `json:"arguments"`
-		Input     json.RawMessage `json:"input"`
-		Output    json.RawMessage `json:"output"`
-	}
-	if json.Unmarshal(trimmed, &items) != nil {
-		return
-	}
+func appendResponsesCalls(f *Facts, items []responsesItem) {
 	for _, it := range items {
 		switch it.Type {
 		case "function_call", "custom_tool_call":
@@ -214,7 +211,7 @@ func extractResponsesCalls(f *Facts, body []byte) {
 				}
 			}
 			f.Calls = append(f.Calls, Call{CallID: id, ToolName: it.Name, Arguments: args})
-		case "function_call_output":
+		case "function_call_output", "custom_tool_call_output":
 			f.Results = append(f.Results, Result{
 				CallID: it.CallID,
 				Result: contentText(it.Output),
@@ -223,33 +220,12 @@ func extractResponsesCalls(f *Facts, body []byte) {
 	}
 }
 
-func extractGeminiCalls(f *Facts, body []byte) {
-	var env struct {
-		Contents []struct {
-			Parts []json.RawMessage `json:"parts"`
-		} `json:"contents"`
-	}
-	if json.Unmarshal(body, &env) != nil {
-		return
-	}
+func appendGeminiCalls(f *Facts, contents []geminiContent) {
 	sameCount := map[string]int{}
 	unmatched := map[string][]string{}
 	orphanCount := map[string]int{}
-	for _, c := range env.Contents {
-		for _, raw := range c.Parts {
-			var part struct {
-				FunctionCall *struct {
-					Name string          `json:"name"`
-					Args json.RawMessage `json:"args"`
-				} `json:"functionCall"`
-				FunctionResponse *struct {
-					Name     string          `json:"name"`
-					Response json.RawMessage `json:"response"`
-				} `json:"functionResponse"`
-			}
-			if json.Unmarshal(raw, &part) != nil {
-				continue
-			}
+	for _, c := range contents {
+		for _, part := range c.Parts {
 			if part.FunctionCall != nil {
 				name := part.FunctionCall.Name
 				args := compactJSON(part.FunctionCall.Args)

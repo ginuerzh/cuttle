@@ -183,6 +183,42 @@ func TestOldDBCaptureMarkersUnknown(t *testing.T) {
 	}
 }
 
+func TestToolCallsEmptyResultBackfill(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	if err := s.PutToolCalls(ctx, []ToolCall{{
+		Scope: "conv", CallID: "c1", RequestID: "r1", ConversationID: "conv",
+		ToolName: "bash", TS: base,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutToolCalls(ctx, []ToolCall{{
+		Scope: "conv", CallID: "c1", RequestID: "r2", ConversationID: "conv",
+		Result: "", ResultRequestID: "r2", IsError: true, TS: base.Add(time.Minute),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := s.ToolCallsByConversation(ctx, "conv", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ResultRequestID != "r2" || !got[0].IsError {
+		t.Fatalf("row = %+v", got)
+	}
+}
+
+func TestToolCallsTSIndexExists(t *testing.T) {
+	s := newStore(t)
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_ts'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("idx_tool_calls_ts count = %d, want 1", n)
+	}
+}
+
 func TestCaptureMarkerRoundTrip(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

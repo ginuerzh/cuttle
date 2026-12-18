@@ -245,8 +245,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 
 	failed := req.Status >= 400 || req.Error != ""
 	if cap != nil && cap.OnError && !failed {
-		// Errors mode, success: keep the header snapshot, drop the bodies.
-		cap = &capture.Capture{Reason: cap.Reason, Origin: cap.Origin, SSERetention: cap.SSERetention, CreatedAt: cap.CreatedAt}
+		// Errors mode, success: keep the header snapshot, drop the bodies and
+		// with them any claim that SSE frames were retained.
+		cap = &capture.Capture{Reason: cap.Reason, Origin: cap.Origin, CreatedAt: cap.CreatedAt}
 	}
 	if cap != nil && ro.HTTP != nil {
 		budget := newHeaderBudget()
@@ -275,17 +276,13 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		if len(built) > 0 {
 			if err := r.store.PutToolCalls(ctx, toolCallRows(built)); err != nil {
 				r.log.Errorf("stats: tool calls %s: %v", req.ID, err)
-			} else {
-				scope := req.ConversationID
-				if scope == "" {
-					scope = "req:" + req.ID
-				}
+			} else if req.ConversationID != "" {
 				for _, b := range built {
 					if b.hasCall {
-						r.facts.MarkToolAuditCall(scope, b.row.CallID)
+						r.facts.MarkToolAuditCall(req.ConversationID, b.row.CallID)
 					}
 					if b.hasResult {
-						r.facts.MarkToolAuditResult(scope, b.row.CallID)
+						r.facts.MarkToolAuditResult(req.ConversationID, b.row.CallID)
 					}
 				}
 			}

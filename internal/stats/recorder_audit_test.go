@@ -165,7 +165,54 @@ func TestRecorderCaptureSnapshotOriginAndErrorModePreserveMarkers(t *testing.T) 
 	if err != nil || got == nil {
 		t.Fatalf("errors capture = %+v, %v", got, err)
 	}
-	if got.Origin != "errors" || got.SSERetention != "first_last" {
-		t.Fatalf("errors-mode success markers = %q/%q", got.Origin, got.SSERetention)
+	if got.Origin != "errors" || got.SSERetention != "" {
+		t.Fatalf("errors-mode success markers = %q/%q, want errors/empty", got.Origin, got.SSERetention)
 	}
+}
+
+func TestRecorderEmptyResultMarksSeen(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+	sid := "empty-result"
+	facts.AddToolAudit(sid, toolaudit.Facts{
+		Calls:   []toolaudit.Call{{CallID: "c1", ToolName: "rm", Arguments: "{}"}},
+		Results: []toolaudit.Result{{CallID: "c1", Result: "", IsError: true}},
+	})
+	if err := NewRecorder(s, facts, nil, nil).Record(ctx, auditPayload(t, sid, true)); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := s.Get(ctx, sid)
+	calls, _, err := s.ToolCallsByConversation(ctx, row.ConversationID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0].ResultRequestID != sid || !calls[0].IsError {
+		t.Fatalf("row = %+v", calls)
+	}
+	if !facts.HasToolAuditResult(row.ConversationID, "c1") {
+		t.Fatal("empty result not marked seen")
+	}
+}
+
+func TestRecorderConversationlessDoesNotMarkSeen(t *testing.T) {
+	s := newStore(t)
+	facts := NewFacts()
+	ctx := context.Background()
+	sid := "no-conv"
+	facts.AddToolAudit(sid, toolaudit.Facts{
+		Calls:   []toolaudit.Call{{CallID: "c1", ToolName: "bash", Arguments: "{}"}},
+		Results: []toolaudit.Result{{CallID: "c1", Result: "ok"}},
+	})
+	if err := NewRecorder(s, facts, nil, nil).Record(ctx, auditPayload(t, sid, false)); err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.toolSeen) != 0 || len(facts.toolResSeen) != 0 {
+		t.Fatalf("conversationless request polluted seen sets: %d/%d", len(facts.toolSeen), len(facts.toolResSeen))
+	}
+	calls, _, err := s.ToolCallsByConversation(ctx, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = calls
 }

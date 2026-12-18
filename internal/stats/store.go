@@ -381,6 +381,7 @@ func (s *Store) migrate(fresh bool) error {
 		`CREATE INDEX IF NOT EXISTS idx_tool_calls_conv ON request_tool_calls(conversation_id, ts)`,
 		`CREATE INDEX IF NOT EXISTS idx_tool_calls_req ON request_tool_calls(request_id, ts)`,
 		`CREATE INDEX IF NOT EXISTS idx_tool_calls_name ON request_tool_calls(tool_name, ts)`,
+		`CREATE INDEX IF NOT EXISTS idx_tool_calls_ts ON request_tool_calls(ts)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {

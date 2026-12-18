@@ -6,6 +6,7 @@ import (
 
 	"github.com/ginuerzh/llm-api-converter/engine"
 	corerewriter "github.com/go-gost/core/rewriter"
+	xctx "github.com/go-gost/x/ctx"
 
 	"github.com/ginuerzh/cuttle/internal/toolaudit"
 )
@@ -89,13 +90,14 @@ func TestRewriteToolAuditDisabled(t *testing.T) {
 }
 
 func TestRewriteToolAuditFiltersSeen(t *testing.T) {
-	sink := &sinkStub{seenCalls: map[string]bool{"req:s1\x00toolu_1": true}}
+	sink := &sinkStub{seenCalls: map[string]bool{"conv1\x00toolu_1": true}}
 	rw := New(engine.New(engine.Options{}), Options{Sink: sink, ToolAudit: true, Protocol: "anthropic"})
 	body := []byte(`{"messages":[
 		{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"bash","input":{}}]},
 		{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}
 	]}`)
-	if _, err := rw.Rewrite(context.Background(), body, auditMeta("s1", "request", "/v1/messages", "")); err != nil {
+	ctx := xctx.ContextWithClientID(context.Background(), xctx.ClientID("cuttle:conv1"))
+	if _, err := rw.Rewrite(ctx, body, auditMeta("s1", "request", "/v1/messages", "")); err != nil {
 		t.Fatal(err)
 	}
 	if len(sink.auditFacts) != 1 {
@@ -103,6 +105,18 @@ func TestRewriteToolAuditFiltersSeen(t *testing.T) {
 	}
 	if len(sink.auditFacts[0].Calls) != 0 || len(sink.auditFacts[0].Results) != 1 {
 		t.Fatalf("facts = %+v", sink.auditFacts[0])
+	}
+}
+
+func TestRewriteToolAuditConversationlessSkipsSeenCheck(t *testing.T) {
+	sink := &sinkStub{seenCalls: map[string]bool{"req:s1\x00toolu_1": true}}
+	rw := New(engine.New(engine.Options{}), Options{Sink: sink, ToolAudit: true, Protocol: "anthropic"})
+	body := []byte(`{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"bash","input":{}}]}]}`)
+	if _, err := rw.Rewrite(context.Background(), body, auditMeta("s1", "request", "/v1/messages", "")); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.auditFacts) != 1 || len(sink.auditFacts[0].Calls) != 1 {
+		t.Fatalf("audit facts = %+v, want the unfiltered call", sink.auditFacts)
 	}
 }
 

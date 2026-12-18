@@ -282,3 +282,17 @@ Verdict: APPROVE WITH NITS (fresh reviewer, whole branch `c16037e8..HEAD`); no C
 - Final minor (deferred): extraction hooks have no `defer recover` on the hot path; `AddToolAudit` merge is linear.
 - Final minor (deferred): test gaps — `toolAudit:false` end-to-end columns zero; old-DB request columns read zero; dropped >256 calls not marked seen; recorder-level multi-byte boundary.
 - Gate re-run after formatting cleanup: `GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test ./... -count=1` PASS; sibling repos untouched (only pre-existing unrelated `x` working-tree changes existed before this branch).
+
+## PR review fixes (2026-12-18, PR #8)
+
+All items from the maintainer review were fixed with tests, full Go gate green:
+
+- `custom_tool_call_output` now handled alongside `function_call_output` (test `TestExtractRequestResponsesCustomToolCallOutput`).
+- Responses `reasoning` items no longer double-counted in `ContentCounts` (test `TestExtractRequestResponsesReasoningNotDoubleCounted`); input items parsed once and reused for both counts and calls.
+- Empty tool results now backfill `result_request_id`/`is_error` via `result_request_id` gating instead of `result != ''`; seen sets stay consistent (tests `TestToolCallsEmptyResultBackfill`, `TestRecorderEmptyResultMarksSeen`).
+- `contentText` preserves JSON-object/structured tool results via `compactJSON` fallback (test `TestExtractRequestStructuredToolResult`).
+- Errors-mode success drop clears `sse_retention` with the discarded bodies (test updated).
+- Conversationless requests skip seen-set checks/marks (tests `TestRewriteToolAuditConversationlessSkipsSeenCheck`, `TestRecorderConversationlessDoesNotMarkSeen`).
+- Added `idx_tool_calls_ts` for retention cleanup (test `TestToolCallsTSIndexExists`).
+- `ExtractRequest` now unmarshals each protocol body once and passes parsed envelopes to the call/result extractors (no second full-body unmarshal; Gemini parts parsed once).
+- Response-side `ExtractResponseCalls` now reads the client-facing rewritten body (`res.Data`) so call ids match what the client replays next turn; usage details still read the upstream `b`.

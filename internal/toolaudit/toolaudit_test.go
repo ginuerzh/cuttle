@@ -280,6 +280,41 @@ func TestExtractRequestToolCallsResultsOnlyNoCalls(t *testing.T) {
 	}
 }
 
+func TestExtractRequestResponsesCustomToolCallOutput(t *testing.T) {
+	body := `{"input":[
+		{"type":"custom_tool_call","call_id":"c2","name":"cmd","input":"raw"},
+		{"type":"custom_tool_call_output","call_id":"c2","output":"done"}
+	]}`
+	f := ExtractRequest("/v1/responses", []byte(body))
+	if len(f.Results) != 1 || f.Results[0].CallID != "c2" || f.Results[0].Result != "done" {
+		t.Fatalf("results = %+v", f.Results)
+	}
+}
+
+func TestExtractRequestResponsesReasoningNotDoubleCounted(t *testing.T) {
+	body := `{"input":[{"type":"reasoning","content":[{"type":"reasoning_text","text":"think"}]}]}`
+	f := ExtractRequest("/v1/responses", []byte(body))
+	var counts ContentCounts
+	mustJSON(t, f.ContentCounts, &counts)
+	if counts.ThinkingBlocks != 1 {
+		t.Fatalf("thinking blocks = %d, want 1 (%+v)", counts.ThinkingBlocks, counts)
+	}
+	if want := int(math.Ceil(tokenest.EstimateText("think"))); counts.ThinkingTokens != want {
+		t.Fatalf("thinking tokens = %d, want %d", counts.ThinkingTokens, want)
+	}
+}
+
+func TestExtractRequestStructuredToolResult(t *testing.T) {
+	body := `{"input":[
+		{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","output":{"ok":true}}
+	]}`
+	f := ExtractRequest("/v1/responses", []byte(body))
+	if len(f.Results) != 1 || f.Results[0].Result != `{"ok":true}` {
+		t.Fatalf("results = %+v", f.Results)
+	}
+}
+
 func TestExtractRequestSkipsCountTokensAndInvalid(t *testing.T) {
 	for _, tc := range []struct {
 		uri, body string
