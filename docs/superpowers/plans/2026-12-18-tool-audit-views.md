@@ -116,12 +116,12 @@
 - [ ] **Step 5: Commit** `feat(stats): record tool-call source provenance`.
 
 **Implementation record — Task 2**
-- Date/status:
-- Repo + commit:
-- Files changed:
-- Tests/commands + results:
-- Review findings/fixes:
-- Deferred/limitations:
+- Date/status: 2026-12-18 / DONE
+- Repo + commit: cuttle (feat/tool-audit-views) bb80a150 `feat(stats): record tool-call source provenance`
+- Files changed: internal/stats/store.go (source column in request_tool_calls CREATE TABLE + ensureColumns for existing DBs), internal/stats/toolcalls.go (ToolCall.Source json `source,omitempty`; INSERT includes source but ON CONFLICT update excludes it so first-seen wins; toolCallsQuery selects/scans source), internal/stats/recorder_toolaudit.go (Source "response" when c.FromResponse else "request"; result-only rows "request"), internal/stats/toolcalls_test.go (TestToolCallsSourcePreserved, TestOldDBToolCallSourceDefaultEmpty), internal/stats/recorder_audit_test.go (TestRecorderToolCallSources)
+- Tests/commands + results: RED: `GOWORK=off go test ./internal/stats -run 'ToolCallsSource|ToolCallSources' -count=1` → build FAIL (ToolCall has no field Source). GREEN focused: `GOWORK=off go test ./internal/stats -run 'ToolCallsSource|ToolCallSources|OldDBToolCallSource' -count=1 -v` → PASS (3 tests). Package: `GOWORK=off go test ./internal/stats -count=1` → ok (50.5s); `GOWORK=off go vet ./internal/stats` → clean.
+- Review findings/fixes: none yet (review dispatched separately by caller).
+- Deferred/limitations: pre-upgrade rows keep Source "" (legacy); no backfill. Consumers (Task 3+) read Source via ToolCallsByConversation/ToolCallsByRequest.
 
 ---
 
