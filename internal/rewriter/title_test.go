@@ -59,6 +59,99 @@ func TestExtractConversationTitle_Protocols(t *testing.T) {
 		}
 	})
 
+	t.Run("strips injected EXTREMELY_IMPORTANT skill blocks", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"<EXTREMELY_IMPORTANT>\nYou have superpowers.\n<EXTREMELY_IMPORTANT>\nNested instructions\n</EXTREMELY_IMPORTANT>\nmore instructions\n</EXTREMELY_IMPORTANT>\n\nFix the conversation title extraction"}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Fix the conversation title extraction" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("strips hyphenated EXTREMELY-IMPORTANT skill blocks", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"<EXTREMELY-IMPORTANT>\nYou have superpowers.\n</EXTREMELY-IMPORTANT>\n\nReview ginuerzh/cuttle#10"}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Review ginuerzh/cuttle#10" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("keeps slash-command arguments after stripping command tags", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>接口增加授权用户字段，前端需要</command-args>"}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "接口增加授权用户字段，前端需要" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("unwraps OpenCode title generation first-message prompt", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"Here is the first message of the conversation:\n\n<message>\nMerge cuttle pull request 8\n</message>\n\nReply with only the title."}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Merge cuttle pull request 8" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("unwraps title prompt then strips injected skill blocks", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"Here is the first message of the conversation:\n\n<message>\n<EXTREMELY_IMPORTANT>\nYou have superpowers.\n</EXTREMELY_IMPORTANT>\n\nReview ginuerzh/cuttle#10\n</message>\n\nReply with only the title."}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Review ginuerzh/cuttle#10" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("unwraps Claude Code session-title prompt", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"<session>\n为 jsr 增加 make dist\n</session>\n\nWrite the title in the predominant language of the session — a stray word or code token is not useful."}]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "为 jsr 增加 make dist" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("skips title-generation prompts without embedded content", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"Here is the conversation so far:\n\n<conversation>\nold turns\n</conversation>\n\nCurrent title: Fix bug\nReply with only a different title."}]}`
+		if got := extractConversationTitle("/v1/messages", []byte(body)); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("skips compaction continuation and uses next real user turn", func(t *testing.T) {
+		body := `{"messages":[
+			{"role":"user","content":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation."},
+			{"role":"assistant","content":"I understand the summary."},
+			{"role":"user","content":"Add the retry loop to the recorder"}
+		]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Add the retry loop to the recorder" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("compaction continuation alone yields no title", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation."}]}`
+		if got := extractConversationTitle("/v1/messages", []byte(body)); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("skips compressed conversation section and uses next real user turn", func(t *testing.T) {
+		body := `{"messages":[
+			{"role":"user","content":"[Compressed conversation section] C4b4 slice is COMPLETE"},
+			{"role":"assistant","content":"Acknowledged."},
+			{"role":"user","content":"Fix the mobile conversation layout"}
+		]}`
+		got := extractConversationTitle("/v1/messages", []byte(body))
+		if got != "Fix the mobile conversation layout" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("compressed conversation section alone yields no title", func(t *testing.T) {
+		body := `{"messages":[{"role":"user","content":"[Compressed conversation section] C4b4 slice is COMPLETE"}]}`
+		if got := extractConversationTitle("/v1/messages", []byte(body)); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
 	t.Run("skips count_tokens and noise-only bodies", func(t *testing.T) {
 		body := `{"messages":[{"role":"user","content":"Hello"}]}`
 		if got := extractConversationTitle("/v1/messages/count_tokens", []byte(body)); got != "" {

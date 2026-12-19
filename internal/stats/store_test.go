@@ -1363,3 +1363,61 @@ func TestStoreConversationPersistenceAndCleanup(t *testing.T) {
 		t.Fatalf("remaining conversations = %d, want 1", remaining)
 	}
 }
+
+func TestStoreMigrateClearsSyntheticConversationTitles(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "stats.sqlite")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	for i, title := range []string{
+		"Here is the first message of the conversation: <message> old</message> Reply with only the title.",
+		"Here is the first message of the conversation: <message> truncated old </mes…",
+		"Here is the conversation so far: <conversation> old turns </conversation> Current title: old Reply with only a different title.",
+		"<session> old session prompt </session> Write the title in the predominant language.",
+		"<EXTREMELY_IMPORTANT> You have superpowers. old",
+		"<EXTREMELY_IMPORTANT> You have superpowers. </EXTREMELY_IMPORTANT>\n\nReview ginuerzh/cuttle#10",
+		"This session is being continued from a previous conversation that ran out of context.",
+		"[Compressed conversation section] C4b4 slice is COMPLETE",
+		"<command-args>接口增加授权用户字段，前端需要</command-args>",
+		"Real conversation title",
+	} {
+		if err := s.Insert(ctx, Request{
+			ID: "r" + string(rune('0'+i)), SID: "s" + string(rune('0'+i)), TS: base.Add(time.Duration(i) * time.Minute),
+			Provider: "p1", Model: "m1", ConversationID: "conv-" + string(rune('a'+i)), ConversationTitle: title, Status: 200,
+		}); err != nil {
+			t.Fatalf("Insert %d: %v", i, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer reopened.Close()
+	for i, want := range []string{
+		"old",
+		"truncated old",
+		"",
+		"old session prompt",
+		"",
+		"Review ginuerzh/cuttle#10",
+		"",
+		"",
+		"接口增加授权用户字段，前端需要",
+		"Real conversation title",
+	} {
+		var got string
+		if err := reopened.db.QueryRowContext(ctx, `SELECT title FROM conversations WHERE conversation_id = ?`, "conv-"+string(rune('a'+i))).Scan(&got); err != nil {
+			t.Fatalf("query %d: %v", i, err)
+		}
+		if got != want {
+			t.Fatalf("title %d = %q, want %q", i, got, want)
+		}
+	}
+}
