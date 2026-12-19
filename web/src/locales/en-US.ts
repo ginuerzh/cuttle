@@ -437,6 +437,7 @@ export const enUS: Record<string, string> = {
   '请求模型': 'Client model',
   '结束原因': 'Finish reason',
   '仅早停': 'Early stop only',
+  '仅截断': 'Truncated only',
   '更多筛选': 'More filters',
   '清空全部': 'Clear all',
   '返回上级视图': 'Back to parent view',
