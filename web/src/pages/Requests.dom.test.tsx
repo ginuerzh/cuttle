@@ -205,6 +205,10 @@ describe('RequestsPage filters', () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
+    const viewSwitch = container.querySelector('[data-role="requests-view-switch"] .gw-segmented-prominent');
+    expect(viewSwitch?.textContent).toContain('请求');
+    expect(viewSwitch?.textContent).toContain('对话');
+
     selectOption(container, '提供商', 'DeepSeek 官方');
     await settle();
 
@@ -674,6 +678,10 @@ describe('RequestsPage tool-chain mode', () => {
   it('fetches tool calls on switching to 工具链, renders banner/call, hides turn list, and switches back', async () => {
     const { container } = await renderFocus();
 
+    const modeSwitch = Array.from(container.querySelectorAll('.gw-segmented-prominent')).find((el) =>
+      (el.textContent ?? '').includes('对话时间线'),
+    );
+    expect(modeSwitch?.textContent).toContain('工具链');
     expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeTruthy();
     expect(container.textContent).toContain('Fix SQLite lock');
     // Turns mode is the default: turn list visible, no tool fetch yet.
@@ -687,7 +695,7 @@ describe('RequestsPage tool-chain mode', () => {
     expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
     expect(container.textContent).toContain('工具链不完整');
     expect(container.textContent).toContain('read_file');
-    expect(container.textContent).toContain('审计已关闭');
+    expect(container.textContent).not.toContain('审计已关闭');
     // Turn list / curve hidden in tools mode.
     expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeNull();
 
@@ -696,22 +704,6 @@ describe('RequestsPage tool-chain mode', () => {
 
     expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeTruthy();
     expect(container.textContent).not.toContain('read_file');
-  });
-
-  it('opens the turn request detail from a tool-chain gap link', async () => {
-    const { container } = await renderFocus();
-    click(segmentedItem(container, '工具链'));
-    await settle();
-    await settle();
-
-    const gapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      (b.textContent ?? '').includes('审计已关闭'),
-    ) as HTMLButtonElement | undefined;
-    expect(gapBtn).toBeTruthy();
-    click(gapBtn!);
-    await settle();
-
-    expect(getRequestMock).toHaveBeenCalledWith('turn-req-2');
   });
 
   it('shows failed state on getToolCalls error and 重试 refetches successfully', async () => {

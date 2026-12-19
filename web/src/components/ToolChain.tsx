@@ -1,6 +1,6 @@
 import { Alert, Button, Tag, Typography } from 'antd';
 import { useState, type CSSProperties } from 'react';
-import type { ConversationTurn, ToolAuditGap, ToolCall, ToolCallsResponse } from '../api/types';
+import type { ConversationTurn, ToolCall, ToolCallsResponse } from '../api/types';
 import { translate as t } from '../i18n';
 
 export interface ToolCallGroup {
@@ -115,43 +115,6 @@ export function groupToolCalls(calls: ToolCall[], turns: ConversationTurn[]): To
     if (earliestA.ts !== earliestB.ts) return earliestA.ts < earliestB.ts ? -1 : 1;
     return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
-}
-
-/**
- * Human label for one completeness gap, in the `第 T{turn} 轮…` template form.
- * The turn falls back to the call's origin turn; a missing turn renders `T?`.
- */
-export function gapLabel(gap: ToolAuditGap, call?: ToolCall): string {
-  const turn = gap.turn && gap.turn > 0 ? gap.turn : call?.originTurn && call.originTurn > 0 ? call.originTurn : 0;
-  const turnText = turn > 0 ? turn : '?';
-  const toolName = call?.toolName ?? '';
-  switch (gap.kind) {
-    case 'legacy':
-      return t('第 T{turn} 轮：旧数据（审计状态未知）', { turn: turnText });
-    case 'audit_off':
-      return t('第 T{turn} 轮：审计已关闭', { turn: turnText });
-    case 'audit_unavailable':
-      return t('第 T{turn} 轮：请求未经过审计通道', { turn: turnText });
-    case 'truncated_turns':
-      return t('会话超过 1000 轮，仅分析前 1000 轮');
-    case 'truncated_calls':
-      return t('工具调用列表被截断');
-    case 'arguments_truncated':
-      return t('第 T{turn} 轮：参数被截断', { turn: turnText });
-    case 'result_truncated':
-      return t('第 T{turn} 轮：结果被截断', { turn: turnText });
-    case 'orphan_result':
-      return t('孤立结果（无对应调用）');
-    case 'missing_result':
-      if (toolName && turn > 0) return t('第 T{turn} 轮 {toolName}：未记录结果', { turn, toolName });
-      if (toolName) return t('{toolName}：未记录结果', { toolName });
-      if (turn > 0) return t('第 T{turn} 轮：未记录结果', { turn });
-      return t('未记录结果');
-    case 'tail_call_missing':
-      return t('第 T{turn} 轮：末轮工具调用未组装', { turn: turnText });
-    default:
-      return gap.kind;
-  }
 }
 
 const preStyle: CSSProperties = {
@@ -286,7 +249,7 @@ function CallBlock({
 
 /**
  * Terminal-style tool-call chain for one conversation: a completeness banner
- * (verdict, gaps, caveats, capture evidence) above calls grouped by thread.
+ * (verdict, caveats, capture evidence) above calls grouped by thread.
  */
 export function ToolChain({
   data,
@@ -326,7 +289,6 @@ export function ToolChain({
   const verdict = completeness?.verdict ?? 'unknown';
   const bannerType = verdict === 'complete' ? 'success' : verdict === 'gapped' ? 'warning' : 'info';
   const bannerTitle = verdict === 'complete' ? t('工具链完整') : verdict === 'gapped' ? t('工具链不完整') : t('完整性未知');
-  const callById = new Map(data.calls.map((call) => [call.callId, call]));
 
   const heuristicCount = data.calls.filter((call) => call.pairing === 'heuristic').length;
   const unknownOriginCount = data.calls.filter((call) => call.originUnknown).length;
@@ -353,49 +315,29 @@ export function ToolChain({
           showIcon
           message={bannerTitle}
           description={
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {(completeness?.gaps ?? []).map((gap, idx) => {
-                const label = gapLabel(gap, gap.callId ? callById.get(gap.callId) : undefined);
-                const clickable = Boolean(
-                  gap.requestId && onOpenRequest && turns.find((turn) => turn.requestId === gap.requestId),
-                );
-                return (
-                  <div key={`${gap.kind}-${gap.turn ?? ''}-${gap.callId ?? ''}-${gap.requestId ?? ''}-${idx}`}>
-                    {clickable ? (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={() => onOpenRequest?.(gap.requestId as string)}
-                        style={{ paddingInline: 0, height: 'auto' }}
-                      >
-                        {label}
-                      </Button>
-                    ) : (
-                      <span>{label}</span>
+            caveatLines.length > 0 || data.evidence ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {caveatLines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+                {data.evidence ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {t(
+                      '原始捕获：正文 {bodyCaptured} / 仅头部 {headerOnly} / 缺失 {missing} / 旧行 {legacy} / 仅首尾 SSE {sseFirstLast} / 截断 {truncated}（共 {turns} 轮）',
+                      {
+                        bodyCaptured: data.evidence.bodyCaptured,
+                        headerOnly: data.evidence.headerOnly,
+                        missing: data.evidence.missing,
+                        legacy: data.evidence.legacy,
+                        sseFirstLast: data.evidence.sseFirstLast,
+                        truncated: data.evidence.truncated,
+                        turns: data.evidence.turns,
+                      },
                     )}
-                  </div>
-                );
-              })}
-              {caveatLines.map((line) => (
-                <div key={line}>{line}</div>
-              ))}
-              {data.evidence ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t(
-                    '原始捕获：正文 {bodyCaptured} / 仅头部 {headerOnly} / 缺失 {missing} / 旧行 {legacy} / 仅首尾 SSE {sseFirstLast} / 截断 {truncated}（共 {turns} 轮）',
-                    {
-                      bodyCaptured: data.evidence.bodyCaptured,
-                      headerOnly: data.evidence.headerOnly,
-                      missing: data.evidence.missing,
-                      legacy: data.evidence.legacy,
-                      sseFirstLast: data.evidence.sseFirstLast,
-                      truncated: data.evidence.truncated,
-                      turns: data.evidence.turns,
-                    },
-                  )}
-                </Typography.Text>
-              ) : null}
-            </div>
+                  </Typography.Text>
+                ) : null}
+              </div>
+            ) : undefined
           }
         />
       ) : null}
