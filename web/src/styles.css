@@ -1,9 +1,12 @@
 :root {
-  --gw-bg: #f8fafc;
-  --gw-surface: #fff;
-  --gw-border: #e2e8f0;
-  --gw-text: #0f172a;
-  --gw-text-muted: #64748b;
+  --gw-bg: #f8faff;
+  --gw-surface: #ffffff;
+  --gw-surface-low: #f1f5fc;
+  --gw-border: #dce3ee;
+  --gw-text: #171c26;
+  --gw-text-muted: #505a6d;
+  --gw-primary-container: #d3e3fd;
+  --gw-on-primary-container: #041e49;
   --gw-text-metrics: #075985;
   --gw-warning: #d97706;
   --gw-danger: #dc2626;
@@ -24,11 +27,14 @@
 }
 
 [data-theme='dark'] {
-  --gw-bg: #0f172a;
-  --gw-surface: #1e293b;
-  --gw-border: #334155;
-  --gw-text: #e2e8f0;
-  --gw-text-muted: #94a3b8;
+  --gw-bg: #0e1218;
+  --gw-surface: #1b222e;
+  --gw-surface-low: #141922;
+  --gw-border: #2c3546;
+  --gw-text: #e4e9f2;
+  --gw-text-muted: #9aa6ba;
+  --gw-primary-container: #1f4074;
+  --gw-on-primary-container: #d3e3fd;
   --gw-text-metrics: #7dd3fc;
   --gw-warning: #fbbf24;
   --gw-danger: #f87171;
@@ -113,7 +119,6 @@ body {
 [data-theme='dark'] .react-flow__minimap {
   background: var(--gw-surface);
   border: 1px solid var(--gw-border);
-  border-radius: 4px;
 }
 
 [data-theme='dark'] .react-flow__minimap-mask {
@@ -164,6 +169,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .gw-node-flash {
     animation: none;
+  }
+
+  .ant-btn {
+    transition: none;
+  }
+
+  .ant-btn:not(:disabled):active {
+    transform: none;
   }
 }
 
@@ -244,36 +257,98 @@ body {
   }
 }
 
-/* Segmented control contrast matching Cuttle theme */
+/* Material 3 tonal pill segmented controls */
+.ant-segmented,
 .gw-segmented.ant-segmented {
-  background: var(--gw-bg);
+  background: var(--gw-surface-low);
   border: 1px solid var(--gw-border);
-  border-radius: 8px;
-  padding: 2px;
+  border-radius: 9999px;
+  padding: 4px;
 }
 
+.ant-segmented .ant-segmented-item,
 .gw-segmented .ant-segmented-item {
-  border-radius: 6px;
+  border-radius: 9999px;
   color: var(--gw-text-muted);
-  transition: color 120ms ease, background-color 120ms ease;
+  font-weight: 600;
+  transition: color 140ms ease, background-color 140ms ease;
 }
 
+.ant-segmented .ant-segmented-item:hover,
 .gw-segmented .ant-segmented-item:hover {
   color: var(--gw-text);
 }
 
+.ant-segmented .ant-segmented-item-selected,
+.ant-segmented .ant-segmented-thumb,
 .gw-segmented .ant-segmented-item-selected,
 .gw-segmented .ant-segmented-thumb {
-  background: var(--gw-surface) !important;
-  color: var(--gw-text) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  background: var(--gw-primary-container) !important;
+  color: var(--gw-on-primary-container) !important;
+  border-radius: 9999px !important;
+  box-shadow: none;
 }
 
-[data-theme='dark'] .gw-segmented .ant-segmented-item-selected,
-[data-theme='dark'] .gw-segmented .ant-segmented-thumb {
-  background: #2563eb !important;
-  color: #f8fafc !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+/* Material 3 global pill & circular button polish */
+.ant-btn {
+  border-radius: 9999px;
+  white-space: nowrap;
+  transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.ant-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.ant-btn-circle,
+.ant-btn-icon-only {
+  border-radius: 9999px !important;
+}
+
+.ant-btn-icon-only:not(.ant-btn-link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ant-tag {
+  border-radius: 9999px;
+}
+
+/* Ant Design shares the Input token with TextArea, so the pill radius would
+ * otherwise round multiline fields. */
+textarea.ant-input,
+.ant-input-textarea-affix-wrapper {
+  border-radius: 14px !important;
+}
+
+.ant-card {
+  border-radius: 20px;
+}
+
+.gw-turn-card {
+  border-radius: 18px;
+}
+
+/* React Flow controls in M3 circular style */
+.react-flow__controls {
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.react-flow__minimap {
+  border-radius: 16px;
+}
+
+@media (max-width: 640px) {
+  .ant-btn:not(.ant-btn-link) {
+    min-height: 36px;
+  }
+
+  .ant-btn-icon-only:not(.ant-btn-link) {
+    min-width: 36px;
+    min-height: 36px;
+  }
 }
 
 /* Filter chip truncation to prevent horizontal overflow on mobile */

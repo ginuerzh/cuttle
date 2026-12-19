@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { ConfigProvider, theme } from 'antd';
+import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
 import 'antd/dist/reset.css';
@@ -9,6 +9,7 @@ import './styles.css';
 import App from './App';
 import { ThemeProvider, useTheme } from './theme';
 import { I18nProvider, useI18n } from './i18n';
+import { buildM3Theme } from './themeConfig';
 
 function ThemedConfigProvider({ children }: { children: React.ReactNode }) {
   const { resolved } = useTheme();
@@ -16,7 +17,7 @@ function ThemedConfigProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfigProvider
       locale={lang === 'zh-CN' ? zhCN : enUS}
-      theme={{ algorithm: resolved === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm }}
+      theme={buildM3Theme(resolved === 'dark')}
     >
       {children}
     </ConfigProvider>

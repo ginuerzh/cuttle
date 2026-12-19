@@ -10,6 +10,15 @@ describe('IconAction', () => {
     expect(html).not.toContain('>刷新<');
   });
 
+  it('defaults to a circular button and allows an explicit shape', () => {
+    const round = renderToStaticMarkup(<IconAction label="刷新" icon={<PlusOutlined />} />);
+    expect(round).toContain('ant-btn-circle');
+
+    const explicit = renderToStaticMarkup(<IconAction label="刷新" icon={<PlusOutlined />} shape="round" />);
+    expect(explicit).toContain('ant-btn-round');
+    expect(explicit).not.toContain('ant-btn-circle');
+  });
+
   it('passes disabled, danger, and type through to the button', () => {
     const off = renderToStaticMarkup(<IconAction label="删除" icon={<PlusOutlined />} disabled />);
     expect(off).toContain('disabled');
