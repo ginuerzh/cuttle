@@ -154,6 +154,19 @@ function buttonByText(container: ParentNode, text: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+function switchByLabel(container: ParentNode, label: string): HTMLElement {
+  const el = Array.from(container.querySelectorAll<HTMLElement>('[role="switch"]')).find(
+    (node) => node.getAttribute('aria-label') === label,
+  );
+  if (!el) {
+    const have = Array.from(container.querySelectorAll<HTMLElement>('[role="switch"]')).map((node) =>
+      node.getAttribute('aria-label'),
+    );
+    throw new Error(`switch ${label} not found; have ${have.join('|')}`);
+  }
+  return el;
+}
+
 function mouseDown(el: Element) {
   act(() => {
     el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -209,7 +222,23 @@ describe('RequestsPage filters', () => {
     expect(viewSwitch?.textContent).toContain('请求');
     expect(viewSwitch?.textContent).toContain('对话');
 
-    selectOption(container, '提供商', 'DeepSeek 官方');
+    // Only the time range stays in the top filter bar.
+    expect(container.querySelector('[aria-label="路由"]')).toBeNull();
+    expect(container.querySelector('[aria-label="提供商"]')).toBeNull();
+    expect(container.querySelector('[aria-label="节点"]')).toBeNull();
+    expect(container.querySelector('input[placeholder="client model"]')).toBeNull();
+
+    click(buttonByText(container, '更多筛选'));
+    await settle();
+    expect(document.body.querySelector('[aria-label="路由"]')).toBeTruthy();
+    expect(document.body.querySelector('[aria-label="提供商"]')).toBeTruthy();
+    expect(document.body.querySelector('[aria-label="节点"]')).toBeTruthy();
+    expect(document.body.querySelector('input[placeholder="client model"]')).toBeTruthy();
+    for (const label of ['仅子代理', '仅截断', '仅错误', '仅捕获正文', '仅早停']) {
+      expect(switchByLabel(document.body, label)).toBeTruthy();
+    }
+
+    selectOption(document.body, '提供商', 'DeepSeek 官方');
     await settle();
 
     expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'p_0000000001' }));
@@ -217,7 +246,7 @@ describe('RequestsPage filters', () => {
     expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'p_0000000001', compare: true }));
   });
 
-  it('sends gateway key and subagent filters from More Filters popover', async () => {
+  it('sends gateway key and switch filters from More Filters popover', async () => {
     const { container } = render(<RequestsPage config={config} />);
     await settle();
 
@@ -228,11 +257,15 @@ describe('RequestsPage filters', () => {
     await settle();
     expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ gatewayKey: 'gk_0000000001' }));
 
-    selectOption(document.body, '子代理', '是');
+    click(switchByLabel(document.body, '仅子代理'));
     await settle();
     expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
     expect(getSeriesMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
     expect(getBreakdownMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: '1' }));
+
+    click(switchByLabel(document.body, '仅子代理'));
+    await settle();
+    expect(getRequestsMock).toHaveBeenLastCalledWith(expect.objectContaining({ subagent: undefined }));
   });
 
   it('cross-filters from BreakdownPanel click to Active Chip and clears on close', async () => {

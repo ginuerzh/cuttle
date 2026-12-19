@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Card,
-  Checkbox,
   Input,
   InputNumber,
   Modal,
@@ -12,6 +11,7 @@ import {
   Segmented,
   Select,
   Space,
+  Switch,
   Tag,
   Typography,
   message,
@@ -184,6 +184,23 @@ function readInitialQuery() {
     view: q.get('view') === 'conversations' ? ('conversations' as const) : ('requests' as const),
     conversationId: q.get('conversation') ?? '',
   };
+}
+
+function FilterSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <Typography.Text style={{ fontSize: 12 }}>{label}</Typography.Text>
+      <Switch size="small" checked={checked} onChange={onChange} aria-label={label} />
+    </div>
+  );
 }
 
 function turnToRequestRow(
@@ -707,6 +724,10 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   })();
 
   const secondaryFilterCount =
+    (route ? 1 : 0) +
+    (provider ? 1 : 0) +
+    (node ? 1 : 0) +
+    (clientModel.trim() ? 1 : 0) +
     (entrypoint ? 1 : 0) +
     (gatewayKey ? 1 : 0) +
     (subagent ? 1 : 0) +
@@ -874,6 +895,50 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         allowClear
         showSearch
         optionFilterProp="label"
+        placeholder={t('路由')}
+        aria-label={t('路由')}
+        value={route || undefined}
+        onChange={(value?: string) => setRoute(value ?? '')}
+        options={config.routes.map((r) => ({ value: r.id, label: r.name }))}
+        style={{ width: '100%' }}
+      />
+      <Select
+        size="small"
+        allowClear
+        showSearch
+        optionFilterProp="label"
+        placeholder={t('提供商')}
+        aria-label={t('提供商')}
+        value={provider || undefined}
+        onChange={(value?: string) => setProvider(value ?? '')}
+        options={config.providers.map((p) => ({ value: p.id, label: p.name }))}
+        style={{ width: '100%' }}
+      />
+      <Select
+        size="small"
+        allowClear
+        showSearch
+        optionFilterProp="label"
+        placeholder={t('节点')}
+        aria-label={t('节点')}
+        value={node || undefined}
+        onChange={(value?: string) => setNode(value ?? '')}
+        options={config.nodes.map((n) => ({ value: n.id, label: n.name }))}
+        style={{ width: '100%' }}
+      />
+      <Input
+        size="small"
+        placeholder="client model"
+        aria-label={t('请求模型')}
+        value={clientModelInput}
+        onChange={(e) => setClientModelInput(e.target.value)}
+        style={{ width: '100%' }}
+      />
+      <Select
+        size="small"
+        allowClear
+        showSearch
+        optionFilterProp="label"
         placeholder={t('入口')}
         aria-label={t('入口')}
         value={entrypoint || undefined}
@@ -896,19 +961,6 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       <Select
         size="small"
         allowClear
-        placeholder={t('子代理')}
-        aria-label={t('子代理')}
-        value={subagent || undefined}
-        onChange={(value?: string) => setSubagent(value ?? '')}
-        options={[
-          { value: '1', label: t('是') },
-          { value: '0', label: t('否') },
-        ]}
-        style={{ width: '100%' }}
-      />
-      <Select
-        size="small"
-        allowClear
         placeholder={t('结束原因')}
         aria-label={t('结束原因')}
         value={finish || undefined}
@@ -916,30 +968,29 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         options={FINISH_OPTIONS}
         style={{ width: '100%' }}
       />
-      <Select
-        size="small"
-        allowClear
-        placeholder={t('截断')}
-        aria-label={t('截断')}
-        value={truncated || undefined}
-        onChange={(value?: string) => setTruncated(value ?? '')}
-        options={[
-          { value: '1', label: t('是') },
-          { value: '0', label: t('否') },
-        ]}
-        style={{ width: '100%' }}
-      />
-      <Space wrap>
-        <Checkbox checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)}>
-          {t('仅错误')}
-        </Checkbox>
-        <Checkbox checked={capturedOnly} onChange={(e) => setCapturedOnly(e.target.checked)}>
-          {t('仅捕获正文')}
-        </Checkbox>
-        <Checkbox checked={early} onChange={(e) => setEarly(e.target.checked)}>
-          {t('仅早停')}
-        </Checkbox>
-      </Space>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          paddingTop: 10,
+          borderTop: '1px solid var(--gw-border)',
+        }}
+      >
+        <FilterSwitch
+          label={t('仅子代理')}
+          checked={subagent === '1'}
+          onChange={(checked) => setSubagent(checked ? '1' : '')}
+        />
+        <FilterSwitch
+          label={t('仅截断')}
+          checked={truncated === '1'}
+          onChange={(checked) => setTruncated(checked ? '1' : '')}
+        />
+        <FilterSwitch label={t('仅错误')} checked={errorsOnly} onChange={setErrorsOnly} />
+        <FilterSwitch label={t('仅捕获正文')} checked={capturedOnly} onChange={setCapturedOnly} />
+        <FilterSwitch label={t('仅早停')} checked={early} onChange={setEarly} />
+      </div>
     </div>
   );
 
@@ -989,49 +1040,6 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
           }}
           options={RANGES.map((r) => ({ value: r.value, label: t(r.label) }))}
           style={{ width: isMobile ? '100%' : 110 }}
-        />
-        <Select
-          size="small"
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t('路由')}
-          aria-label={t('路由')}
-          value={route || undefined}
-          onChange={(value?: string) => setRoute(value ?? '')}
-          options={config.routes.map((r) => ({ value: r.id, label: r.name }))}
-          style={{ width: isMobile ? '100%' : 140 }}
-        />
-        <Select
-          size="small"
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t('提供商')}
-          aria-label={t('提供商')}
-          value={provider || undefined}
-          onChange={(value?: string) => setProvider(value ?? '')}
-          options={config.providers.map((p) => ({ value: p.id, label: p.name }))}
-          style={{ width: isMobile ? '100%' : 160 }}
-        />
-        <Select
-          size="small"
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t('节点')}
-          aria-label={t('节点')}
-          value={node || undefined}
-          onChange={(value?: string) => setNode(value ?? '')}
-          options={config.nodes.map((n) => ({ value: n.id, label: n.name }))}
-          style={{ width: isMobile ? '100%' : 140 }}
-        />
-        <Input
-          size="small"
-          placeholder="client model"
-          value={clientModelInput}
-          onChange={(e) => setClientModelInput(e.target.value)}
-          style={{ width: isMobile ? '100%' : 160 }}
         />
         <Popover
           trigger="click"
