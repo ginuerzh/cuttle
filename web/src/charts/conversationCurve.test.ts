@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConversationTurn } from '../api/types';
 import {
   buildTurnBars,
+  inputBarWidths,
   MAIN_COLORS,
   shortConversationId,
   SUBAGENT_COLORS,
@@ -50,6 +51,26 @@ describe('conversationCurve', () => {
 
     expect(bars[2].compactionDrop).toBe(true);
     expect(bars[2].isError).toBe(true);
+  });
+
+  it('omits the fresh-input bar segment at 100% cache and for zero-token turns', () => {
+    expect(inputBarWidths(1000, 1000, 10000)).toEqual({
+      total: 10,
+      cache: 10,
+      fresh: 0,
+      cachePct: 100,
+    });
+    expect(inputBarWidths(0, 0, 10000)).toEqual({
+      total: 0,
+      cache: 0,
+      fresh: 0,
+      cachePct: 0,
+    });
+    const half = inputBarWidths(5000, 2500, 10000);
+    expect(half.total).toBe(50);
+    expect(half.cache).toBe(25);
+    expect(half.fresh).toBe(25);
+    expect(half.cachePct).toBe(50);
   });
 
   it('computes sparse x-axis ticks for 50-turn conversations anchored at first and last', () => {

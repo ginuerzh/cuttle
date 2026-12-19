@@ -17,12 +17,17 @@ import {
   message,
 } from 'antd';
 import {
+  ArrowLeftOutlined,
   CameraOutlined,
   CompressOutlined,
+  CopyOutlined,
   DeleteOutlined,
   FilterOutlined,
+  LeftOutlined,
   ReloadOutlined,
+  RightOutlined,
   RollbackOutlined,
+  SwapOutlined,
 } from '@ant-design/icons';
 import {
   createCaptureRule,
@@ -58,7 +63,7 @@ import type {
 import { BreakdownPanel } from '../components/BreakdownPanel';
 import { ConversationCurve } from '../components/ConversationCurve';
 import { ConversationList } from '../components/ConversationList';
-import { shortConversationId } from '../charts/conversationCurve';
+import { inputBarWidths, shortConversationId } from '../charts/conversationCurve';
 import { IconAction } from '../components/IconAction';
 import { KpiStrip } from '../components/KpiStrip';
 import { ListCard } from '../components/ListCard';
@@ -254,6 +259,10 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [convDetail, setConvDetail] = useState<ConversationDetail | null>(null);
   const [convLoading, setConvLoading] = useState(false);
   const [convMode, setConvMode] = useState<'turns' | 'tools'>('turns');
+  const [titleExpanded, setTitleExpanded] = useState(false);
+  const [turnFilter, setTurnFilter] = useState<'all' | 'main' | 'subagent' | 'anomaly'>('all');
+  const [turnDesc, setTurnDesc] = useState(false);
+  const [turnDense, setTurnDense] = useState(false);
   const [toolCalls, setToolCalls] = useState<ToolCallsResponse | null>(null);
   const [toolLoading, setToolLoading] = useState(false);
   const [toolFailed, setToolFailed] = useState(false);
@@ -526,6 +535,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       loadedConvIdRef.current = '';
       setConvDetail(null);
       setConvMode('turns');
+      setTitleExpanded(false);
+      setTurnFilter('all');
       setToolCalls(null);
       setToolFailed(false);
       setToolLoading(false);
@@ -533,6 +544,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     }
     const switched = loadedConvIdRef.current !== conversationId;
     if (switched) {
+      setTitleExpanded(false);
+      setTurnFilter('all');
       setConvDetail(null);
       setToolCalls(null);
       setToolFailed(false);
@@ -1073,136 +1086,402 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
       ) : null}
 
       {conversationId ? (
-        <>
-          <div
-            data-role="conversation-focus-kpis"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
-              gap: 8,
-              marginBottom: 12,
-            }}
-          >
-            <Card size="small" styles={{ body: { padding: 10 } }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('对话轮次')}</Typography.Text>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>
-                {convDetail ? `${convDetail.turns}` : '—'}
-              </div>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {convDetail ? `${t('主')} ${convDetail.mainTurns} / ${t('子')} ${convDetail.subagentTurns}` : ''}
-              </Typography.Text>
-            </Card>
-            <Card size="small" styles={{ body: { padding: 10 } }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('峰值输入')}</Typography.Text>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>
-                {convDetail ? formatCount(convDetail.peakInput) : '—'}
-              </div>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {convDetail ? `${t('累计')} ${formatCount(convDetail.inputTokens)}` : ''}
-              </Typography.Text>
-            </Card>
-            <Card size="small" styles={{ body: { padding: 10 } }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('缓存命中')}</Typography.Text>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>
-                {convDetail ? `${Math.round((convDetail.cacheHitRate || 0) * 100)}%` : '—'}
-              </div>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {convDetail ? `${formatCount(convDetail.cachedTokens)} tok` : ''}
-              </Typography.Text>
-            </Card>
-            <Card size="small" styles={{ body: { padding: 10 } }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('压缩 / 错误')}</Typography.Text>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>
-                {convDetail ? `${convDetail.compactions} / ${convDetail.errors}` : '—'}
-              </div>
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                {convDetail ? `${t('节点')} ${convDetail.distinctNodes}` : ''}
-              </Typography.Text>
-            </Card>
-          </div>
+        (() => {
+          const convIndex = conversations.findIndex((c) => c.conversationId === conversationId);
+          const canStepPrev = convIndex > 0;
+          const canStepNext = convIndex >= 0 && convIndex < conversations.length - 1;
+          const fullTitle = convDetail?.title || shortConversationId(conversationId);
+          const isLongTitle = fullTitle.length > 48;
+          const allTurns = convDetail?.turnsList ?? [];
+          const maxTurnInput = Math.max(1, ...allTurns.map((item) => item.inputTokens || 0));
+          const filteredTurns = allTurns.filter((item) => {
+            if (turnFilter === 'main' && item.subagent) return false;
+            if (turnFilter === 'subagent' && !item.subagent) return false;
+            if (turnFilter === 'anomaly' && !item.compactionDrop && item.status < 400 && !item.error && !item.truncated) return false;
+            return true;
+          });
+          const orderedTurns = turnDesc ? [...filteredTurns].reverse() : filteredTurns;
 
-          <div style={{ marginBottom: 12 }}>
-            <Space wrap style={{ marginBottom: 6 }}>
-              <Typography.Text strong>
-                {convDetail?.title || shortConversationId(conversationId)}
-              </Typography.Text>
-              {convDetail?.title ? (
-                <Tag style={{ fontFamily: 'monospace' }}>{shortConversationId(conversationId)}</Tag>
+          const copyConversationId = () => {
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(conversationId).then(
+                () => message.success(t('已复制会话 ID')),
+                () => message.info(conversationId),
+              );
+            } else {
+              message.info(conversationId);
+            }
+          };
+
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {/* Level 2 Sub-page Breadcrumb & Prev/Next Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <Space size={8} wrap>
+                  <Button
+                    size="small"
+                    icon={<ArrowLeftOutlined />}
+                    onClick={() => {
+                      setView('conversations');
+                      setConversationId('');
+                    }}
+                    style={{ whiteSpace: 'nowrap' }}
+                  >
+                    {t('返回对话列表')}
+                  </Button>
+                  <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>
+                    {shortConversationId(conversationId)}
+                  </Typography.Text>
+                </Space>
+                {convIndex >= 0 ? (
+                  <Space size={6}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>
+                      {`${convIndex + 1} / ${conversations.length}`}
+                    </Typography.Text>
+                    <Button
+                      size="small"
+                      icon={<LeftOutlined />}
+                      disabled={!canStepPrev}
+                      onClick={() => {
+                        if (canStepPrev) setConversationId(conversations[convIndex - 1].conversationId);
+                      }}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {isMobile ? null : t('上一条')}
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<RightOutlined />}
+                      iconPosition="end"
+                      disabled={!canStepNext}
+                      onClick={() => {
+                        if (canStepNext) setConversationId(conversations[convIndex + 1].conversationId);
+                      }}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {isMobile ? null : t('下一条')}
+                    </Button>
+                  </Space>
+                ) : null}
+              </div>
+
+              {/* Conversation Header + Integrated 4-KPI Strip */}
+              <Card size="small" styles={{ body: { padding: 14 } }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    justifyContent: 'space-between',
+                    alignItems: isMobile ? 'stretch' : 'flex-start',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <Typography.Text
+                      strong
+                      className={titleExpanded ? undefined : 'gw-clamp-2'}
+                      title={fullTitle}
+                      onClick={isLongTitle ? () => setTitleExpanded((v) => !v) : undefined}
+                      style={{
+                        fontSize: 16,
+                        lineHeight: 1.4,
+                        display: titleExpanded ? 'block' : undefined,
+                        wordBreak: 'break-word',
+                        cursor: isLongTitle ? 'pointer' : undefined,
+                      }}
+                    >
+                      {fullTitle}
+                    </Typography.Text>
+                    <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Tag
+                        onClick={copyConversationId}
+                        title={t('复制会话 ID')}
+                        style={{
+                          marginInlineEnd: 0,
+                          fontFamily: 'monospace',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <CopyOutlined style={{ marginRight: 4 }} />
+                        {shortConversationId(conversationId)}
+                      </Tag>
+                      {isLongTitle ? (
+                        <Button
+                          type="link"
+                          size="small"
+                          onClick={() => setTitleExpanded((v) => !v)}
+                          style={{ paddingInline: 2, height: 'auto', fontSize: 12, whiteSpace: 'nowrap' }}
+                        >
+                          {titleExpanded ? t('收起标题') : t('展开完整标题')}
+                        </Button>
+                      ) : null}
+                      {convDetail?.client ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                          {convDetail.client}
+                        </Typography.Text>
+                      ) : null}
+                      {convDetail?.clientModel ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                          {convDetail.clientModel}
+                        </Typography.Text>
+                      ) : null}
+                      {convDetail?.lastTs ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                          {formatDateTime(convDetail.lastTs)}
+                        </Typography.Text>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div style={{ flexShrink: 0 }}>
+                    <Segmented
+                      size="small"
+                      block={isMobile}
+                      value={convMode}
+                      onChange={(val) => setConvMode(val as 'turns' | 'tools')}
+                      options={[
+                        { value: 'turns', label: t('对话时间线') },
+                        { value: 'tools', label: t('工具链') },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  data-role="conversation-focus-kpis"
+                  style={{
+                    marginTop: 12,
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--gw-border)',
+                    display: 'grid',
+                    gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('对话轮次')}</Typography.Text>
+                    <div style={{ fontSize: 18, fontWeight: 600, fontFamily: 'monospace' }}>
+                      {convDetail ? `${convDetail.turns}` : '—'}
+                    </div>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      {convDetail ? `${t('主')} ${convDetail.mainTurns} / ${t('子')} ${convDetail.subagentTurns}` : ''}
+                    </Typography.Text>
+                  </div>
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('峰值输入')}</Typography.Text>
+                    <div style={{ fontSize: 18, fontWeight: 600, fontFamily: 'monospace' }}>
+                      {convDetail ? formatCount(convDetail.peakInput) : '—'}
+                    </div>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      {convDetail ? `${t('累计')} ${formatCount(convDetail.inputTokens)}` : ''}
+                    </Typography.Text>
+                  </div>
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('缓存命中')}</Typography.Text>
+                    <div style={{ fontSize: 18, fontWeight: 600, fontFamily: 'monospace', color: '#0891b2' }}>
+                      {convDetail ? `${Math.round((convDetail.cacheHitRate || 0) * 100)}%` : '—'}
+                    </div>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      {convDetail ? `${formatCount(convDetail.cachedTokens)} tok` : ''}
+                    </Typography.Text>
+                  </div>
+                  <div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('压缩 / 错误')}</Typography.Text>
+                    <div style={{ fontSize: 18, fontWeight: 600, fontFamily: 'monospace' }}>
+                      {convDetail ? `${convDetail.compactions} / ${convDetail.errors}` : '—'}
+                    </div>
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      {convDetail ? `${t('节点')} ${convDetail.distinctNodes}` : ''}
+                    </Typography.Text>
+                  </div>
+                </div>
+              </Card>
+
+              {convMode === 'turns' ? (
+                <ConversationCurve
+                  turns={allTurns}
+                  truncatedTurns={convDetail?.truncatedTurns}
+                  selectedRequestId={selected?.requestId}
+                  onSelectTurn={(reqId) => {
+                    const turn = allTurns.find((item) => item.requestId === reqId);
+                    if (!turn) return;
+                    setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+                  }}
+                />
               ) : null}
-              <Segmented
-                size="small"
-                value={convMode}
-                onChange={(val) => setConvMode(val as 'turns' | 'tools')}
-                options={[
-                  { value: 'turns', label: t('对话') },
-                  { value: 'tools', label: t('工具链') },
-                ]}
-              />
-            </Space>
-            {convMode === 'turns' ? (
-              <ConversationCurve
-                turns={convDetail?.turnsList ?? []}
-                truncatedTurns={convDetail?.truncatedTurns}
-                selectedRequestId={selected?.requestId}
-                onSelectTurn={(reqId) => {
-                  const turn = convDetail?.turnsList.find((item) => item.requestId === reqId);
-                  if (!turn) return;
-                  setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
-                }}
-              />
-            ) : null}
-          </div>
 
-          {convMode === 'tools' ? (
-            <ToolChain
-              data={toolCalls}
-              turns={convDetail?.turnsList ?? []}
-              loading={toolLoading}
-              failed={toolFailed}
-              onRetry={() => setToolReload((n) => n + 1)}
-              onOpenRequest={(rid) => {
-                const turn = convDetail?.turnsList.find((item) => item.requestId === rid);
-                if (!turn) return;
-                setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
-              }}
-            />
-          ) : null}
+              {convMode === 'tools' ? (
+                <ToolChain
+                  data={toolCalls}
+                  turns={allTurns}
+                  loading={toolLoading}
+                  failed={toolFailed}
+                  onRetry={() => setToolReload((n) => n + 1)}
+                  onOpenRequest={(rid) => {
+                    const turn = allTurns.find((item) => item.requestId === rid);
+                    if (!turn) return;
+                    setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+                  }}
+                />
+              ) : null}
 
-          {convMode === 'turns'
-            ? (convDetail?.turnsList ?? []).map((turn) => {
-            const failed = turn.status >= 400 || !!turn.error;
-            const nodeLabel = turn.nodeName || turn.node || '';
-            const providerLabel = turn.providerName || turn.provider || '';
-            return (
-              <ListCard
-                key={turn.requestId}
-                title={
-                  <Space size={6} wrap>
-                    <Typography.Text strong>{`T${turn.turn}`}</Typography.Text>
-                    <span>{turn.clientModel || turn.model || turn.requestId}</span>
-                  </Space>
-                }
-                subtitle={`${formatDateTime(turn.ts)}${providerLabel ? ` · ${providerLabel}` : ''}${nodeLabel ? `/${nodeLabel}` : ''} · ${turn.durationMs}ms${turn.ttftMs ? ` · TTFT ${formatDurationMs(turn.ttftMs)}` : ''} · ${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok${turn.cachedTokens > 0 ? ` · ${t('缓存')} ${formatCount(turn.cachedTokens)}` : ''}${turn.error ? ` · ${turn.error}` : ''}`}
-                tags={
-                  <Space size={4} wrap>
-                    {turn.inWindow === false ? <Tag>{t('窗口外')}</Tag> : null}
-                    {turn.subagent ? <Tag color="purple">{t('子代理')}</Tag> : null}
-                    {turn.compactionDrop ? <Tag color="orange">{t('压缩')}</Tag> : null}
-                    {turn.truncated ? <TruncatedHint /> : null}
-                    <Tag color={failed ? 'red' : turn.status >= 300 ? 'orange' : 'green'}>
-                      {turn.status || 'ERR'}
-                    </Tag>
-                  </Space>
-                }
-                onClick={() => setSelected(turnToRequestRow(turn, conversationId, convDetail?.title))}
-              />
-            );
-          })
-            : null}
-          {convMode === 'turns' && !convLoading && (!convDetail || convDetail.turnsList.length === 0) ? (
-            <Typography.Text type="secondary">{t('暂无轮次数据')}</Typography.Text>
-          ) : null}
-        </>
+              {convMode === 'turns' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <Segmented
+                      size="small"
+                      value={turnFilter}
+                      onChange={(v) => setTurnFilter(v as 'all' | 'main' | 'subagent' | 'anomaly')}
+                      options={[
+                        { value: 'all', label: t('全部轮次') },
+                        { value: 'main', label: t('仅主对话') },
+                        { value: 'subagent', label: t('仅子代理') },
+                        { value: 'anomaly', label: t('压缩 / 错误') },
+                      ]}
+                    />
+                    <Space size={6}>
+                      <Button
+                        size="small"
+                        icon={<SwapOutlined rotate={90} />}
+                        onClick={() => setTurnDesc((v) => !v)}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {turnDesc ? t('倒序') : t('正序')}
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={() => setTurnDense((v) => !v)}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {turnDense ? t('紧凑视图') : t('标准视图')}
+                      </Button>
+                    </Space>
+                  </div>
+
+                  {orderedTurns.map((turn) => {
+                    const failed = turn.status >= 400 || !!turn.error;
+                    const nodeLabel = turn.nodeName || turn.node || '';
+                    const providerLabel = turn.providerName || turn.provider || '';
+                    const isSelected = selected?.requestId === turn.requestId;
+                    const inputBar = inputBarWidths(turn.inputTokens, turn.cachedTokens, maxTurnInput);
+
+                    return (
+                      <div key={turn.requestId} className={turn.subagent ? 'gw-turn-subagent' : undefined}>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          className={`gw-turn-card${isSelected ? ' gw-turn-card-selected' : ''}`}
+                          onClick={() => setSelected(turnToRequestRow(turn, conversationId, convDetail?.title))}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            e.preventDefault();
+                            setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+                          }}
+                          style={{ padding: turnDense ? '8px 10px' : '10px 12px' }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <Space size={6} wrap style={{ minWidth: 0 }}>
+                              <Tag
+                                color={turn.subagent ? 'purple' : 'blue'}
+                                style={{ marginInlineEnd: 0, fontFamily: 'monospace', fontWeight: 600 }}
+                              >
+                                {`T${turn.turn}`}
+                              </Tag>
+                              {turn.subagent ? (
+                                <Tag color="purple" style={{ marginInlineEnd: 0 }}>{t('子代理')}</Tag>
+                              ) : null}
+                              <Typography.Text strong style={{ fontSize: 12.5, fontFamily: 'monospace' }}>
+                                {turn.clientModel || turn.model || turn.requestId}
+                              </Typography.Text>
+                              {providerLabel || nodeLabel ? (
+                                <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+                                  {`${providerLabel}${providerLabel && nodeLabel ? '/' : ''}${nodeLabel}`}
+                                </Typography.Text>
+                              ) : null}
+                              <Typography.Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
+                                {formatDateTime(turn.ts)}
+                              </Typography.Text>
+                            </Space>
+
+                            <Space size={4} wrap>
+                              {turn.inWindow === false ? <Tag style={{ marginInlineEnd: 0 }}>{t('窗口外')}</Tag> : null}
+                              {turn.compactionDrop ? <Tag color="orange" style={{ marginInlineEnd: 0 }}>{t('压缩')}</Tag> : null}
+                              {turn.truncated ? <TruncatedHint /> : null}
+                              <Typography.Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
+                                {`${turn.durationMs}ms${turn.ttftMs ? ` · TTFT ${formatDurationMs(turn.ttftMs)}` : ''}`}
+                              </Typography.Text>
+                              <Tag color={failed ? 'red' : turn.status >= 300 ? 'orange' : 'green'} style={{ marginInlineEnd: 0, fontFamily: 'monospace' }}>
+                                {turn.status || 'ERR'}
+                              </Tag>
+                            </Space>
+                          </div>
+
+                          {!turnDense ? (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                paddingTop: 8,
+                                borderTop: '1px solid var(--gw-border)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: 8,
+                                fontSize: 11.5,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: 'monospace' }}>
+                                <div
+                                  aria-hidden="true"
+                                  style={{
+                                    width: 72,
+                                    height: 5,
+                                    borderRadius: 999,
+                                    background: 'var(--gw-border)',
+                                    overflow: 'hidden',
+                                    display: 'flex',
+                                  }}
+                                >
+                                  {inputBar.total > 0 ? (
+                                    <>
+                                      {inputBar.cache > 0 ? (
+                                        <div style={{ width: `${inputBar.cache}%`, background: '#13c2c2' }} />
+                                      ) : null}
+                                      {inputBar.fresh > 0 ? (
+                                        <div style={{ width: `${inputBar.fresh}%`, background: '#1677ff' }} />
+                                      ) : null}
+                                    </>
+                                  ) : null}
+                                </div>
+                                <span>{`${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok`}</span>
+                                {turn.cachedTokens > 0 ? (
+                                  <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(turn.cachedTokens)} (${inputBar.cachePct}%)`}</span>
+                                ) : null}
+                              </div>
+                              {turn.error ? (
+                                <Typography.Text type="danger" style={{ fontSize: 11.5 }}>
+                                  {turn.error}
+                                </Typography.Text>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {!convLoading && allTurns.length === 0 ? (
+                    <Typography.Text type="secondary">{t('暂无轮次数据')}</Typography.Text>
+                  ) : null}
+                  {!convLoading && allTurns.length > 0 && orderedTurns.length === 0 ? (
+                    <Typography.Text type="secondary">{t('当前筛选下无匹配轮次')}</Typography.Text>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })()
       ) : (
         <>
           <div style={{ marginBottom: 12 }}>
@@ -1296,6 +1575,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
               sort={conversationSort}
               onSortChange={setConversationSort}
               onSelectConversation={(id) => setConversationId(id)}
+              onJumpRequests={() => setView('requests')}
             />
           ) : (
             <>
