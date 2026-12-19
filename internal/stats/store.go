@@ -390,6 +390,9 @@ func (s *Store) migrate(fresh bool) error {
 			return err
 		}
 	}
+	if err := s.migrateLegacyConversationTitles(); err != nil {
+		return err
+	}
 	if err := s.ensureColumns("requests", map[string]string{
 		"route":              "TEXT NOT NULL DEFAULT ''",
 		"client_model":       "TEXT NOT NULL DEFAULT ''",

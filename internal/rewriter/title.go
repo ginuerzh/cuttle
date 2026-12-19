@@ -16,9 +16,27 @@ var (
 		regexp.MustCompile(`(?is)<command-name\b[^>]*>.*?</command-name>`),
 		regexp.MustCompile(`(?is)<command-message\b[^>]*>.*?</command-message>`),
 		regexp.MustCompile(`(?is)<local-command-stdout\b[^>]*>.*?</local-command-stdout>`),
+		regexp.MustCompile(`(?is)<extremely[_-]important\b[^>]*>.*</extremely[_-]important>`),
+		regexp.MustCompile(`(?is)</?command-args\b[^>]*>`),
 	}
 	secretBearerPattern = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._\-+/=]{8,}`)
 	secretTokenPattern  = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_\-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_\-]{20,})`)
+
+	opencodeFirstMessagePrefix = "here is the first message of the conversation:"
+	opencodeConversationPrefix = "here is the conversation so far:"
+	opencodeMessagePattern     = regexp.MustCompile(`(?is)<message\b[^>]*>(.*?)</message>`)
+	titlePromptMarkers         = []string{
+		"reply with only the title",
+		"reply with only a different title",
+		"write the title in the predominant language of the session",
+	}
+	sessionWrapperPattern = regexp.MustCompile(`(?is)<session\b[^>]*>(.*?)</session>`)
+	// Compaction continuation turns are agent-generated summaries, not user
+	// prompts, so their text must never become a conversation title.
+	compactionContinuationPrefixes = []string{
+		"this session is being continued from a previous conversation",
+		"[compressed conversation section]",
+	}
 )
 
 type titleRequestEnvelope struct {
@@ -75,11 +93,11 @@ func firstUserTitleFromMessages(msgs []titleMessage) string {
 		if !strings.EqualFold(strings.TrimSpace(m.Role), "user") {
 			continue
 		}
+		// Skip known synthetic user turns (compaction continuations, title
+		// generation prompts) and continue to the first real user turn.
 		if title := cleanFirstContent(m.Content); title != "" {
 			return title
 		}
-		// Only inspect the first user message so later turns do not replace turn 1.
-		return ""
 	}
 	return ""
 }
@@ -110,7 +128,6 @@ func firstUserTitleFromGemini(contents []geminiContent) string {
 				return title
 			}
 		}
-		return ""
 	}
 	return ""
 }
@@ -142,7 +159,10 @@ func cleanTitleText(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
-	s := raw
+	s, keep := unwrapSyntheticTitlePrompt(raw)
+	if !keep || strings.TrimSpace(s) == "" {
+		return ""
+	}
 	for _, re := range xmlNoisePatterns {
 		s = re.ReplaceAllString(s, " ")
 	}
@@ -157,4 +177,44 @@ func cleanTitleText(raw string) string {
 		return string(runes[:maxConversationTitleRunes-1]) + "…"
 	}
 	return s
+}
+
+// unwrapSyntheticTitlePrompt recognizes agent-generated prompts that are not
+// user conversation turns: title-generation requests and compaction
+// continuations. Title-generation prompts embed the real first message inside
+// <message> or <session>, which is returned; prompts without such a wrapper and
+// compaction continuations report keep=false so the caller skips the turn.
+func unwrapSyntheticTitlePrompt(raw string) (text string, keep bool) {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+
+	for _, prefix := range compactionContinuationPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return "", false
+		}
+	}
+
+	isTitlePrompt := false
+	if strings.HasPrefix(lower, opencodeFirstMessagePrefix) || strings.HasPrefix(lower, opencodeConversationPrefix) {
+		isTitlePrompt = true
+	}
+	if !isTitlePrompt {
+		for _, marker := range titlePromptMarkers {
+			if strings.Contains(lower, marker) {
+				isTitlePrompt = true
+				break
+			}
+		}
+	}
+	if !isTitlePrompt {
+		return raw, true
+	}
+
+	if m := opencodeMessagePattern.FindStringSubmatch(trimmed); m != nil {
+		return m[1], true
+	}
+	if m := sessionWrapperPattern.FindStringSubmatch(trimmed); m != nil {
+		return m[1], true
+	}
+	return "", false
 }
