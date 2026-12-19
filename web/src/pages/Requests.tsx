@@ -1152,36 +1152,45 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                     {shortConversationId(conversationId)}
                   </Typography.Text>
                 </Space>
-                {convIndex >= 0 ? (
-                  <Space size={6}>
-                    <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>
-                      {`${convIndex + 1} / ${conversations.length}`}
-                    </Typography.Text>
-                    <Button
-                      size="small"
-                      icon={<LeftOutlined />}
-                      disabled={!canStepPrev}
-                      onClick={() => {
-                        if (canStepPrev) setConversationId(conversations[convIndex - 1].conversationId);
-                      }}
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      {isMobile ? null : t('上一条')}
-                    </Button>
-                    <Button
-                      size="small"
-                      icon={<RightOutlined />}
-                      iconPosition="end"
-                      disabled={!canStepNext}
-                      onClick={() => {
-                        if (canStepNext) setConversationId(conversations[convIndex + 1].conversationId);
-                      }}
-                      style={{ whiteSpace: 'nowrap' }}
-                    >
-                      {isMobile ? null : t('下一条')}
-                    </Button>
-                  </Space>
-                ) : null}
+                <Space size={6}>
+                  <IconAction
+                    size="small"
+                    label={t('刷新')}
+                    icon={<ReloadOutlined />}
+                    loading={convLoading || toolLoading}
+                    onClick={() => setTick((n) => n + 1)}
+                  />
+                  {convIndex >= 0 ? (
+                    <>
+                      <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>
+                        {`${convIndex + 1} / ${conversations.length}`}
+                      </Typography.Text>
+                      <Button
+                        size="small"
+                        icon={<LeftOutlined />}
+                        disabled={!canStepPrev}
+                        onClick={() => {
+                          if (canStepPrev) setConversationId(conversations[convIndex - 1].conversationId);
+                        }}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {isMobile ? null : t('上一条')}
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<RightOutlined />}
+                        iconPosition="end"
+                        disabled={!canStepNext}
+                        onClick={() => {
+                          if (canStepNext) setConversationId(conversations[convIndex + 1].conversationId);
+                        }}
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {isMobile ? null : t('下一条')}
+                      </Button>
+                    </>
+                  ) : null}
+                </Space>
               </div>
 
               {/* Conversation Header + Integrated 4-KPI Strip */}

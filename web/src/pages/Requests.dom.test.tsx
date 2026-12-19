@@ -544,9 +544,9 @@ describe('RequestsPage conversations view and focus mode', () => {
     expect(getSeriesMock.mock.calls.length).toBe(seriesCallsBeforeFocus);
     expect(container.querySelector('[data-role="conversation-focus-kpis"]')).toBeTruthy();
 
-    // Active chip displays conversation title
-    const chip = container.querySelector('[data-chip="conversation"]');
-    expect(chip?.textContent).toContain('Debug context growth curve');
+    // Focus header displays conversation title; the global filter chip bar is hidden.
+    expect(container.textContent).toContain('Debug context growth curve');
+    expect(container.querySelector('[data-chip="conversation"]')).toBeNull();
 
     // Clicking T2 bar in ConversationCurve opens RequestDetailDrawer
     const bar2 = container.querySelector('[data-testid="turn-bar-2"]');
@@ -555,9 +555,8 @@ describe('RequestsPage conversations view and focus mode', () => {
     await settle();
     expect(getRequestMock).toHaveBeenCalledWith('turn-req-2');
 
-    // Close Active Chip exits focus mode cleanly
-    const closeBtn = chip?.querySelector('.ant-tag-close-icon') as HTMLElement;
-    click(closeBtn);
+    // Back to conversation list exits focus mode cleanly
+    click(buttonByText(container, '返回对话列表'));
     await settle();
 
     expect(window.location.search).not.toContain('conversation=');
