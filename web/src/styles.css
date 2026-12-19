@@ -166,3 +166,80 @@ body {
     animation: none;
   }
 }
+
+/* Conversation & Session redesign utilities */
+.gw-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.gw-nowrap {
+  white-space: nowrap;
+}
+
+.gw-conv-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--gw-surface);
+  border-bottom: 1px solid var(--gw-border);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.gw-conv-row:last-child {
+  border-bottom: none;
+}
+
+.gw-conv-row:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.gw-conv-row:focus-visible {
+  outline: 2px solid var(--gw-info);
+  outline-offset: -2px;
+}
+
+@media (min-width: 960px) {
+  .gw-conv-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+}
+
+.gw-turn-card {
+  border: 1px solid var(--gw-border);
+  border-radius: 10px;
+  background: var(--gw-surface);
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.gw-turn-card:hover {
+  border-color: var(--gw-control-border);
+}
+
+.gw-turn-card-selected {
+  border-color: var(--gw-info);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.gw-turn-subagent {
+  margin-left: 20px;
+  padding-left: 12px;
+  border-left: 2px solid #7c3aed;
+}
+
+@media (max-width: 640px) {
+  .gw-turn-subagent {
+    margin-left: 10px;
+    padding-left: 8px;
+  }
+}

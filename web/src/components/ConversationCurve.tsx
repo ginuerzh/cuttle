@@ -15,7 +15,7 @@ const BAR_GAP = 4;
 /**
  * Pure inline SVG per-turn context growth curve (T1..Tn) with stacked
  * cached/fresh-input/output bars, compaction badges, out-of-window dimming,
- * and click-through to a turn's request detail.
+ * fixed-height readout bar (zero layout shift on hover), and click-through.
  */
 export function ConversationCurve({
   turns,
@@ -40,17 +40,55 @@ export function ConversationCurve({
   const svgWidth = Math.max(240, bars.length * SLOT_WIDTH);
   const barWidth = Math.max(4, SLOT_WIDTH - BAR_GAP);
   const ticks = new Set(turnAxisTicks(bars.length));
-  const hovered = hoverIdx != null ? bars[hoverIdx] : null;
+  const selectedIdx = selectedRequestId ? bars.findIndex((b) => b.requestId === selectedRequestId) : -1;
+  const activeBar = hoverIdx != null ? bars[hoverIdx] : selectedIdx >= 0 ? bars[selectedIdx] : bars[bars.length - 1];
 
   return (
-    <div style={{ position: 'relative' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
-        <Typography.Text strong style={{ fontSize: 13 }}>
-          {t('上下文增长曲线')}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {t('主对话（青缓存 / 蓝输入 / 橙输出）· 子代理（紫）· 点击柱条查看详情')}
-        </Typography.Text>
+    <div
+      style={{
+        position: 'relative',
+        border: '1px solid var(--gw-border)',
+        borderRadius: 10,
+        background: 'var(--gw-surface)',
+        padding: 12,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Typography.Text strong style={{ fontSize: 13 }}>
+            {t('上下文增长曲线')}
+          </Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {t('点击柱条查看详情')}
+          </Typography.Text>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 11, color: 'var(--gw-text-muted)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: '#13c2c2', display: 'inline-block' }} />
+            {t('缓存')}
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: '#1677ff', display: 'inline-block' }} />
+            {t('输入')}
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: '#fa8c16', display: 'inline-block' }} />
+            {t('输出')}
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: '#722ed1', display: 'inline-block' }} />
+            {t('子代理')}
+          </span>
+        </div>
       </div>
 
       {truncatedTurns ? (
@@ -101,7 +139,7 @@ export function ConversationCurve({
                   y={0}
                   width={SLOT_WIDTH}
                   height={CHART_HEIGHT}
-                  fill={isSelected ? 'rgba(22, 119, 255, 0.10)' : 'transparent'}
+                  fill={isSelected ? 'rgba(22, 119, 255, 0.12)' : 'transparent'}
                 />
                 {bar.segments.map((seg) => {
                   if (seg.value <= 0) return null;
@@ -114,7 +152,7 @@ export function ConversationCurve({
                       y={cursorY}
                       width={barWidth}
                       height={h}
-                      rx={1}
+                      rx={1.5}
                       fill={seg.color}
                     />
                   );
@@ -160,36 +198,42 @@ export function ConversationCurve({
         </svg>
       </div>
 
-      {hovered ? (
-          <div
-            role="tooltip"
-            style={{
-              marginTop: 6,
-              padding: '6px 10px',
-              borderRadius: 6,
-              fontSize: 12,
-              background: 'var(--gw-surface, #fafafa)',
-              border: '1px solid var(--gw-border, #e5e7eb)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '4px 12px',
-              alignItems: 'center',
-            }}
-          >
-            <strong>{`T${hovered.turn}`}</strong>
-            <span>{formatClock(new Date(hovered.ts).getTime())}</span>
-            {hovered.subagent ? <span>{t('子代理')}</span> : null}
-            {hovered.compactionDrop ? <span style={{ color: '#d46b08' }}>{t('上下文压缩')}</span> : null}
-            {!hovered.inWindow ? <span>{t('窗口外')}</span> : null}
-            <span>{`${t('输入')} ${formatCount(hovered.raw.inputTokens)}`}</span>
-            <span>{`${t('缓存')} ${formatCount(hovered.cached)}`}</span>
-            <span>{`${t('输出')} ${formatCount(hovered.output)}`}</span>
-            <span>{formatDurationMs(hovered.raw.durationMs)}</span>
-            {hovered.raw.nodeName || hovered.raw.node ? (
-              <span>{hovered.raw.nodeName || hovered.raw.node}</span>
-            ) : null}
-          </div>
-        ) : null}
+      <div
+        role="tooltip"
+        style={{
+          marginTop: 8,
+          minHeight: 30,
+          padding: '5px 10px',
+          borderRadius: 6,
+          fontSize: 12,
+          background: 'var(--gw-bg, #f8fafc)',
+          border: '1px solid var(--gw-border, #e5e7eb)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '4px 12px',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ fontFamily: 'monospace' }}>{`T${activeBar.turn}`}</strong>
+          <span style={{ color: 'var(--gw-text-muted)', fontFamily: 'monospace' }}>
+            {formatClock(new Date(activeBar.ts).getTime())}
+          </span>
+          {activeBar.subagent ? <span style={{ color: '#722ed1' }}>{t('子代理')}</span> : null}
+          {activeBar.compactionDrop ? <span style={{ color: '#d46b08' }}>{t('上下文压缩')}</span> : null}
+          {!activeBar.inWindow ? <span style={{ color: 'var(--gw-text-muted)' }}>{t('窗口外')}</span> : null}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: 'monospace', fontSize: 11.5 }}>
+          <span>{`${t('输入')} ${formatCount(activeBar.raw.inputTokens)}`}</span>
+          <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(activeBar.cached)}`}</span>
+          <span style={{ color: '#ea580c' }}>{`${t('输出')} ${formatCount(activeBar.output)}`}</span>
+          <span style={{ color: 'var(--gw-text-muted)' }}>{formatDurationMs(activeBar.raw.durationMs)}</span>
+          {activeBar.raw.nodeName || activeBar.raw.node ? (
+            <span style={{ color: 'var(--gw-text-muted)' }}>{activeBar.raw.nodeName || activeBar.raw.node}</span>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
