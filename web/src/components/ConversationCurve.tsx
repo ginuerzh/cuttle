@@ -1,5 +1,5 @@
 import { Alert, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ConversationTurn } from '../api/types';
 import { buildTurnBars, turnAxisTicks } from '../charts/conversationCurve';
 import { formatCount } from '../format';
@@ -9,8 +9,8 @@ import { formatClock, formatDurationMs } from '../time';
 const CHART_HEIGHT = 96;
 const TOP_PAD = 18;
 const AXIS_HEIGHT = 18;
-const SLOT_WIDTH = 22;
-const BAR_GAP = 4;
+const MAX_SLOT_WIDTH = 22;
+const MIN_SLOT_WIDTH = 4;
 
 /**
  * Pure inline SVG per-turn context growth curve (T1..Tn) with stacked
@@ -29,6 +29,27 @@ export function ConversationCurve({
   onSelectTurn: (requestId: string) => void;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => setContainerWidth(el.clientWidth || 0);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, [turns.length, containerWidth]);
 
   useEffect(() => {
     setHoverIdx(null);
@@ -41,8 +62,12 @@ export function ConversationCurve({
   const bars = buildTurnBars(turns);
   const maxTotal = Math.max(1, ...bars.map((b) => b.total));
   const plotHeight = CHART_HEIGHT - TOP_PAD;
-  const svgWidth = Math.max(240, bars.length * SLOT_WIDTH);
-  const barWidth = Math.max(4, SLOT_WIDTH - BAR_GAP);
+  const targetWidth = containerWidth > 0 ? containerWidth : 340;
+  const fitSlot = targetWidth / Math.max(1, bars.length);
+  const SLOT_WIDTH = Math.min(MAX_SLOT_WIDTH, Math.max(MIN_SLOT_WIDTH, fitSlot));
+  const BAR_GAP = SLOT_WIDTH >= 10 ? 3 : SLOT_WIDTH >= 6 ? 1.5 : 0.6;
+  const svgWidth = Math.max(targetWidth, bars.length * SLOT_WIDTH);
+  const barWidth = Math.max(2, SLOT_WIDTH - BAR_GAP);
   const ticks = new Set(turnAxisTicks(bars.length));
   const selectedIdx = selectedRequestId ? bars.findIndex((b) => b.requestId === selectedRequestId) : -1;
   const safeHoverIdx = hoverIdx != null && hoverIdx < bars.length ? hoverIdx : null;
@@ -108,7 +133,7 @@ export function ConversationCurve({
         />
       ) : null}
 
-      <div style={{ position: 'relative', overflowX: 'auto' }}>
+      <div ref={scrollRef} style={{ position: 'relative', overflowX: 'auto' }}>
         <svg
           viewBox={`0 0 ${svgWidth} ${CHART_HEIGHT + AXIS_HEIGHT}`}
           width={svgWidth}
@@ -176,7 +201,7 @@ export function ConversationCurve({
                 {bar.isError ? (
                   <circle cx={x + barWidth / 2} cy={Math.max(4, cursorY - 4)} r={2.5} fill="#ff4d4f" />
                 ) : null}
-                {bar.compactionDrop ? (
+                {bar.compactionDrop && SLOT_WIDTH >= 10 ? (
                   <text
                     x={x + barWidth / 2}
                     y={12}
