@@ -5,7 +5,10 @@ import (
 	"strings"
 )
 
-var legacyExtremelyBlockPattern = regexp.MustCompile(`(?is)<extremely[_-]important\b[^>]*>.*</extremely[_-]important>`)
+var (
+	legacyExtremelyBlockPattern = regexp.MustCompile(`(?is)<extremely[_-]important\b[^>]*>.*</extremely[_-]important>`)
+	legacyTrailingTagFragment   = regexp.MustCompile(`(?is)\s*</[A-Za-z][A-Za-z0-9:_-]*\s*…?$`)
+)
 
 // migrateLegacyConversationTitles repairs titles persisted before synthetic
 // client prompt wrappers were understood. Wrapped titles are unwrapped when
@@ -64,6 +67,8 @@ func cleanLegacyConversationTitle(title string) string {
 		return ""
 	case strings.HasPrefix(lower, "here is the first message of the conversation:"):
 		return cleanLegacyInnerTitle(legacyTagContent(trimmed, "<message>", "</message>"))
+	case strings.HasPrefix(lower, "here is the conversation so far:"):
+		return ""
 	case strings.HasPrefix(lower, "<session>"):
 		return cleanLegacyInnerTitle(legacyTagContent(trimmed, "<session>", "</session>"))
 	case strings.HasPrefix(lower, "<command-args>"):
@@ -86,6 +91,7 @@ func cleanLegacyInnerTitle(text string) string {
 	if strings.HasPrefix(lower, "<extremely_important") || strings.HasPrefix(lower, "<extremely-important") {
 		text = stripLegacyExtremelyBlocks(text)
 	}
+	text = legacyTrailingTagFragment.ReplaceAllString(strings.TrimSpace(text), "")
 	return strings.TrimSpace(text)
 }
 

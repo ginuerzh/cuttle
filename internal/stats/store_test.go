@@ -1374,6 +1374,8 @@ func TestStoreMigrateClearsSyntheticConversationTitles(t *testing.T) {
 	base := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	for i, title := range []string{
 		"Here is the first message of the conversation: <message> old</message> Reply with only the title.",
+		"Here is the first message of the conversation: <message> truncated old </mes…",
+		"Here is the conversation so far: <conversation> old turns </conversation> Current title: old Reply with only a different title.",
 		"<session> old session prompt </session> Write the title in the predominant language.",
 		"<EXTREMELY_IMPORTANT> You have superpowers. old",
 		"<EXTREMELY_IMPORTANT> You have superpowers. </EXTREMELY_IMPORTANT>\n\nReview ginuerzh/cuttle#10",
@@ -1400,6 +1402,8 @@ func TestStoreMigrateClearsSyntheticConversationTitles(t *testing.T) {
 	defer reopened.Close()
 	for i, want := range []string{
 		"old",
+		"truncated old",
+		"",
 		"old session prompt",
 		"",
 		"Review ginuerzh/cuttle#10",
