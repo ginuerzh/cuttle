@@ -38,6 +38,42 @@ afterEach(() => {
 });
 
 describe('Material 3 stylesheet overrides', () => {
+
+  it('sizes the prominent view switches for easy tapping and highlights the active option', () => {
+    addStyle(styles);
+    addStyle(
+      '.ant-segmented { padding: 4px; } ' +
+        '.ant-segmented .ant-segmented-item { font-size: 14px; } ' +
+        '.ant-segmented .ant-segmented-item-label { min-height: 28px; line-height: 28px; padding: 0 11px; font-size: 14px; }',
+    );
+    document.body.innerHTML = `
+      <div class="gw-segmented gw-segmented-prominent ant-segmented">
+        <div class="ant-segmented-group">
+          <label class="ant-segmented-item"><div class="ant-segmented-item-label">请求</div></label>
+          <label class="ant-segmented-item ant-segmented-item-selected"><div class="ant-segmented-item-label">对话</div></label>
+        </div>
+      </div>
+    `;
+
+    const container = document.querySelector('.gw-segmented-prominent');
+    const selected = document.querySelector('.ant-segmented-item-selected');
+    const label = selected?.querySelector('.ant-segmented-item-label');
+    expect(container).not.toBeNull();
+    expect(selected).not.toBeNull();
+    expect(label).not.toBeNull();
+    expect(getComputedStyle(container!).padding).toBe('5px');
+    expect(getComputedStyle(label!).minHeight).toBe('44px');
+    expect(getComputedStyle(label!).lineHeight).toBe('44px');
+    expect(getComputedStyle(label!).fontSize).toBe('16px');
+    expect(getComputedStyle(label!).fontWeight).toBe('700');
+    expect(getComputedStyle(selected!).backgroundColor).toBe('rgb(11, 87, 208)');
+    expect(getComputedStyle(selected!).color).toBe('rgb(255, 255, 255)');
+
+    document.documentElement.dataset.theme = 'dark';
+    expect(getComputedStyle(selected!).backgroundColor).toBe('rgb(168, 199, 250)');
+    expect(getComputedStyle(selected!).color).toBe('rgb(6, 46, 111)');
+  });
+
   it('keeps multiline text areas softly rounded while single-line inputs stay pills', () => {
     addStyle(styles);
     // Ant Design injects its CSS-in-JS after the bundled stylesheet.

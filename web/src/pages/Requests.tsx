@@ -1255,8 +1255,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
 
                   <div style={{ flexShrink: 0 }}>
                     <Segmented
-                      className="gw-segmented"
-                      size="small"
+                      className="gw-segmented gw-segmented-prominent"
                       block={isMobile}
                       value={convMode}
                       onChange={(val) => setConvMode(val as 'turns' | 'tools')}
@@ -1501,8 +1500,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}
           >
             <Segmented
-              className="gw-segmented"
-              size="small"
+              className="gw-segmented gw-segmented-prominent"
+              block={isMobile}
               value={view}
               onChange={(val) => setView(val as 'requests' | 'conversations')}
               options={[

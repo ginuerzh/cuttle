@@ -5,6 +5,8 @@
   --gw-border: #dce3ee;
   --gw-text: #171c26;
   --gw-text-muted: #505a6d;
+  --gw-primary: #0b57d0;
+  --gw-on-primary: #ffffff;
   --gw-primary-container: #d3e3fd;
   --gw-on-primary-container: #041e49;
   --gw-text-metrics: #075985;
@@ -33,6 +35,8 @@
   --gw-border: #2c3546;
   --gw-text: #e4e9f2;
   --gw-text-muted: #9aa6ba;
+  --gw-primary: #a8c7fa;
+  --gw-on-primary: #062e6f;
   --gw-primary-container: #1f4074;
   --gw-on-primary-container: #d3e3fd;
   --gw-text-metrics: #7dd3fc;
@@ -287,6 +291,38 @@ body {
   color: var(--gw-on-primary-container) !important;
   border-radius: 9999px !important;
   box-shadow: none;
+}
+
+/* Prominent primary mode switches */
+.gw-segmented-prominent.ant-segmented {
+  padding: 5px;
+  border: 2px solid var(--gw-border);
+  background: var(--gw-bg);
+}
+
+.gw-segmented-prominent.ant-segmented .ant-segmented-item {
+  min-width: 104px;
+  color: var(--gw-text);
+}
+
+.gw-segmented-prominent.ant-segmented .ant-segmented-item-label {
+  min-height: 44px;
+  line-height: 44px;
+  padding-inline: 22px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.gw-segmented-prominent.ant-segmented .ant-segmented-item-selected,
+.gw-segmented-prominent.ant-segmented .ant-segmented-thumb {
+  background: var(--gw-primary) !important;
+  color: var(--gw-on-primary) !important;
+  box-shadow: 0 2px 8px rgba(11, 87, 208, 0.24);
+}
+
+[data-theme='dark'] .gw-segmented-prominent.ant-segmented .ant-segmented-item-selected,
+[data-theme='dark'] .gw-segmented-prominent.ant-segmented .ant-segmented-thumb {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 /* Material 3 global pill & circular button polish */
