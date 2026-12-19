@@ -275,7 +275,9 @@ body {
   border-radius: 9999px;
   color: var(--gw-text-muted);
   font-weight: 600;
-  transition: color 140ms ease, background-color 140ms ease;
+  /* Background swaps are handled by the thumb; transitioning it causes a flash
+   * when Ant Design hands the selected class back after the thumb motion. */
+  transition: color 140ms ease;
 }
 
 .ant-segmented .ant-segmented-item:hover,

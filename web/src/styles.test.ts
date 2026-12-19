@@ -39,6 +39,29 @@ afterEach(() => {
 
 describe('Material 3 stylesheet overrides', () => {
 
+  it('does not transition segmented item backgrounds during the thumb handoff', () => {
+    addStyle(styles);
+    document.body.innerHTML = `
+      <div class="gw-segmented gw-segmented-prominent ant-segmented">
+        <div class="ant-segmented-group">
+          <div class="ant-segmented-thumb"></div>
+          <label class="ant-segmented-item ant-segmented-item-selected">
+            <div class="ant-segmented-item-label">对话</div>
+          </label>
+        </div>
+      </div>
+    `;
+
+    const item = document.querySelector('.ant-segmented-item');
+    const selected = document.querySelector('.ant-segmented-item-selected');
+    const thumb = document.querySelector('.ant-segmented-thumb');
+    expect(item).not.toBeNull();
+    expect(selected).not.toBeNull();
+    expect(thumb).not.toBeNull();
+    expect(getComputedStyle(item!).transitionProperty).not.toContain('background');
+    expect(getComputedStyle(selected!).backgroundColor).toBe(getComputedStyle(thumb!).backgroundColor);
+  });
+
   it('sizes the prominent view switches for easy tapping and highlights the active option', () => {
     addStyle(styles);
     addStyle(
