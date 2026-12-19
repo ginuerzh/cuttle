@@ -105,19 +105,21 @@ describe('ConversationCurve', () => {
     expect(container.textContent).toContain('该对话超过 1000 轮，仅展示前 1000 轮');
   });
 
-  it('renders SVG at natural 1:1 width without preserveAspectRatio distortion and expands for horizontal scroll', () => {
+  it('renders SVG at 1:1 width, fits the viewport, and expands at minimum slot width for horizontal scroll', () => {
     const { container } = render(<ConversationCurve turns={sampleTurns} onSelectTurn={() => {}} />);
     const svg = container.querySelector('svg');
     expect(svg?.getAttribute('preserveAspectRatio')).toBeNull();
-    expect(svg?.getAttribute('width')).toBe('240');
+    expect(svg?.getAttribute('width')).toBe('340');
 
-    const manyTurns: ConversationTurn[] = Array.from({ length: 50 }, (_, i) => ({
+    // 100 bars exceed the fallback width at the 4px minimum slot, so the SVG
+    // grows past the container and the wrapper scrolls horizontally.
+    const manyTurns: ConversationTurn[] = Array.from({ length: 100 }, (_, i) => ({
       ...sampleTurns[0],
       turn: i + 1,
       requestId: `r-${i + 1}`,
     }));
     const { container: wide } = render(<ConversationCurve turns={manyTurns} onSelectTurn={() => {}} />);
     const wideSvg = wide.querySelector('svg');
-    expect(Number(wideSvg?.getAttribute('width'))).toBe(50 * 22);
+    expect(Number(wideSvg?.getAttribute('width'))).toBe(100 * 4);
   });
 });
