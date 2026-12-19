@@ -119,7 +119,6 @@ body {
 [data-theme='dark'] .react-flow__minimap {
   background: var(--gw-surface);
   border: 1px solid var(--gw-border);
-  border-radius: 4px;
 }
 
 [data-theme='dark'] .react-flow__minimap-mask {
@@ -170,6 +169,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .gw-node-flash {
     animation: none;
+  }
+
+  .ant-btn {
+    transition: none;
+  }
+
+  .ant-btn:not(:disabled):active {
+    transform: none;
   }
 }
 
@@ -306,6 +313,13 @@ body {
 
 .ant-tag {
   border-radius: 9999px;
+}
+
+/* Ant Design shares the Input token with TextArea, so the pill radius would
+ * otherwise round multiline fields. */
+textarea.ant-input,
+.ant-input-textarea-affix-wrapper {
+  border-radius: 14px !important;
 }
 
 .ant-card {
