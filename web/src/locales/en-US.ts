@@ -459,6 +459,7 @@ export const enUS: Record<string, string> = {
   '最近活跃': 'Most recent',
   '输入 Token': 'Input tokens',
   '轮次数': 'Turns',
+  '轮次': 'Turns',
   '错误数': 'Errors',
   '另有 {count} 条未携带会话标识的独立请求未归组': '{count} standalone requests without a conversation header are not grouped',
   '当前窗口内暂无多轮对话': 'No multi-turn conversations in this window',

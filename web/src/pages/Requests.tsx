@@ -63,7 +63,7 @@ import type {
 import { BreakdownPanel } from '../components/BreakdownPanel';
 import { ConversationCurve } from '../components/ConversationCurve';
 import { ConversationList } from '../components/ConversationList';
-import { shortConversationId } from '../charts/conversationCurve';
+import { inputBarWidths, shortConversationId } from '../charts/conversationCurve';
 import { IconAction } from '../components/IconAction';
 import { KpiStrip } from '../components/KpiStrip';
 import { ListCard } from '../components/ListCard';
@@ -1364,8 +1364,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                     const nodeLabel = turn.nodeName || turn.node || '';
                     const providerLabel = turn.providerName || turn.provider || '';
                     const isSelected = selected?.requestId === turn.requestId;
-                    const barWidthPct = Math.max(4, Math.round(((turn.inputTokens || 0) / maxTurnInput) * 100));
-                    const cachePct = turn.inputTokens > 0 ? Math.min(100, Math.round((turn.cachedTokens / turn.inputTokens) * 100)) : 0;
+                    const inputBar = inputBarWidths(turn.inputTokens, turn.cachedTokens, maxTurnInput);
 
                     return (
                       <div key={turn.requestId} className={turn.subagent ? 'gw-turn-subagent' : undefined}>
@@ -1444,12 +1443,20 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                                     display: 'flex',
                                   }}
                                 >
-                                  <div style={{ width: `${Math.round((barWidthPct * cachePct) / 100)}%`, background: '#13c2c2' }} />
-                                  <div style={{ width: `${Math.max(2, Math.round((barWidthPct * (100 - cachePct)) / 100))}%`, background: '#1677ff' }} />
+                                  {inputBar.total > 0 ? (
+                                    <>
+                                      {inputBar.cache > 0 ? (
+                                        <div style={{ width: `${inputBar.cache}%`, background: '#13c2c2' }} />
+                                      ) : null}
+                                      {inputBar.fresh > 0 ? (
+                                        <div style={{ width: `${inputBar.fresh}%`, background: '#1677ff' }} />
+                                      ) : null}
+                                    </>
+                                  ) : null}
                                 </div>
                                 <span>{`${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok`}</span>
                                 {turn.cachedTokens > 0 ? (
-                                  <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(turn.cachedTokens)} (${cachePct}%)`}</span>
+                                  <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(turn.cachedTokens)} (${inputBar.cachePct}%)`}</span>
                                 ) : null}
                               </div>
                               {turn.error ? (

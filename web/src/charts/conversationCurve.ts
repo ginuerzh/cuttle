@@ -28,6 +28,35 @@ export const MAIN_COLORS = {
   output: '#fa8c16',
 } as const;
 
+export interface InputBarWidths {
+  total: number;
+  cache: number;
+  fresh: number;
+  cachePct: number;
+}
+
+/**
+ * Computes relative width percentages for a turn's cached/fresh input bar.
+ * Returns zero widths for turns without input tokens and never reserves a
+ * fresh-input segment once cache coverage reaches 100%.
+ */
+export function inputBarWidths(
+  inputTokens: number,
+  cachedTokens: number,
+  maxInput: number,
+): InputBarWidths {
+  const input = Math.max(0, inputTokens || 0);
+  if (input <= 0) {
+    return { total: 0, cache: 0, fresh: 0, cachePct: 0 };
+  }
+  const max = Math.max(1, maxInput || 0);
+  const total = Math.max(4, Math.round((input / max) * 100));
+  const cached = Math.min(Math.max(0, cachedTokens || 0), input);
+  const cachePct = Math.round((cached / input) * 100);
+  const cache = (total * cachePct) / 100;
+  return { total, cache, fresh: total - cache, cachePct };
+}
+
 export const SUBAGENT_COLORS = {
   cached: '#9254de',
   freshInput: '#722ed1',

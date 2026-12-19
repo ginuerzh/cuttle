@@ -691,7 +691,7 @@ describe('RequestsPage tool-chain mode', () => {
     // Turn list / curve hidden in tools mode.
     expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeNull();
 
-    click(segmentedItem(container, '对话'));
+    click(segmentedItem(container, '对话时间线'));
     await settle();
 
     expect(container.querySelector('[data-testid="turn-bar-2"]')).toBeTruthy();

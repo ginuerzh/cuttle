@@ -32,6 +32,11 @@ describe('translateFor', () => {
     expect(translateFor('en-US', 'not-translated')).toBe('not-translated');
   });
 
+  it('translates the new conversation list labels', () => {
+    expect(translateFor('en-US', '轮次')).toBe('Turns');
+    expect(translateFor('en-US', '对话时间线')).toBe('Turn timeline');
+  });
+
   it('translates the monitor parameter labels', () => {
     expect(translateFor('en-US', '参数')).toBe('Parameters');
     expect(translateFor('en-US', '模型匹配')).toBe('Model match');

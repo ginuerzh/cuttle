@@ -82,6 +82,22 @@ describe('ConversationCurve', () => {
     expect(onSelect).toHaveBeenCalledWith('r2');
   });
 
+  it('does not crash and clears hover when turns shrink while a later bar is hovered', () => {
+    const { container, root } = render(<ConversationCurve turns={sampleTurns} onSelectTurn={() => {}} />);
+    const bar2 = container.querySelector('[data-testid="turn-bar-2"]');
+    expect(bar2).toBeTruthy();
+    act(() => {
+      bar2?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('T2');
+
+    act(() => {
+      root.render(<ConversationCurve turns={[sampleTurns[0]]} onSelectTurn={() => {}} />);
+    });
+    expect(container.textContent).toContain('T1');
+    expect(container.textContent).not.toContain('上下文压缩');
+  });
+
   it('displays 1000-turn truncation notice when truncatedTurns is true', () => {
     const { container } = render(
       <ConversationCurve turns={sampleTurns} truncatedTurns onSelectTurn={() => {}} />,

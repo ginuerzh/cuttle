@@ -1,5 +1,5 @@
 import { Alert, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ConversationTurn } from '../api/types';
 import { buildTurnBars, turnAxisTicks } from '../charts/conversationCurve';
 import { formatCount } from '../format';
@@ -30,6 +30,10 @@ export function ConversationCurve({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  useEffect(() => {
+    setHoverIdx(null);
+  }, [turns]);
+
   if (turns.length === 0) {
     return <Typography.Text type="secondary">{t('暂无轮次数据')}</Typography.Text>;
   }
@@ -41,7 +45,10 @@ export function ConversationCurve({
   const barWidth = Math.max(4, SLOT_WIDTH - BAR_GAP);
   const ticks = new Set(turnAxisTicks(bars.length));
   const selectedIdx = selectedRequestId ? bars.findIndex((b) => b.requestId === selectedRequestId) : -1;
-  const activeBar = hoverIdx != null ? bars[hoverIdx] : selectedIdx >= 0 ? bars[selectedIdx] : bars[bars.length - 1];
+  const safeHoverIdx = hoverIdx != null && hoverIdx < bars.length ? hoverIdx : null;
+  const activeBar =
+    (safeHoverIdx != null ? bars[safeHoverIdx] : undefined) ??
+    (selectedIdx >= 0 ? bars[selectedIdx] : bars[bars.length - 1]);
 
   return (
     <div
@@ -202,20 +209,31 @@ export function ConversationCurve({
         role="tooltip"
         style={{
           marginTop: 8,
-          minHeight: 30,
           padding: '5px 10px',
           borderRadius: 6,
           fontSize: 12,
+          lineHeight: '18px',
           background: 'var(--gw-bg, #f8fafc)',
           border: '1px solid var(--gw-border, #e5e7eb)',
           display: 'flex',
-          flexWrap: 'wrap',
-          gap: '4px 12px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: 2,
+          overflow: 'hidden',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            height: 18,
+            minWidth: 0,
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            whiteSpace: 'nowrap',
+          }}
+        >
           <strong style={{ fontFamily: 'monospace' }}>{`T${activeBar.turn}`}</strong>
           <span style={{ color: 'var(--gw-text-muted)', fontFamily: 'monospace' }}>
             {formatClock(new Date(activeBar.ts).getTime())}
@@ -224,7 +242,20 @@ export function ConversationCurve({
           {activeBar.compactionDrop ? <span style={{ color: '#d46b08' }}>{t('上下文压缩')}</span> : null}
           {!activeBar.inWindow ? <span style={{ color: 'var(--gw-text-muted)' }}>{t('窗口外')}</span> : null}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: 'monospace', fontSize: 11.5 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            height: 18,
+            minWidth: 0,
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            whiteSpace: 'nowrap',
+            fontFamily: 'monospace',
+            fontSize: 11.5,
+          }}
+        >
           <span>{`${t('输入')} ${formatCount(activeBar.raw.inputTokens)}`}</span>
           <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(activeBar.cached)}`}</span>
           <span style={{ color: '#ea580c' }}>{`${t('输出')} ${formatCount(activeBar.output)}`}</span>
