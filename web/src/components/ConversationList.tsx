@@ -208,18 +208,8 @@ export function ConversationList({
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '8px 20px',
-                    flexShrink: 0,
-                    paddingLeft: 16,
-                  }}
-                >
-                  <div style={{ minWidth: 68 }}>
+                <div className="gw-conv-metrics">
+                  <div className="gw-conv-metric-cell gw-conv-metric-turns">
                     <div style={{ fontSize: 11, color: 'var(--gw-text-muted)' }}>{t('轮次')}</div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                       {`${conv.turns} ${t('轮')}`}
@@ -231,7 +221,7 @@ export function ConversationList({
                     </div>
                   </div>
 
-                  <div style={{ minWidth: 108 }}>
+                  <div className="gw-conv-metric-cell gw-conv-metric-peak">
                     <div style={{ fontSize: 11, color: 'var(--gw-text-muted)' }}>{`${t('峰值')} / ${t('输入')}`}</div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                       {formatCount(conv.peakInput)}
@@ -261,21 +251,21 @@ export function ConversationList({
                     </div>
                   </div>
 
-                  <div style={{ minWidth: 56, textAlign: 'right' }}>
+                  <div className="gw-conv-metric-cell gw-conv-metric-hit">
                     <div style={{ fontSize: 11, color: 'var(--gw-text-muted)' }}>{t('缓存命中')}</div>
                     <div style={{ fontSize: 12.5, fontWeight: 600, fontFamily: 'monospace', color: '#0891b2' }}>
                       {`${hitPct}%`}
                     </div>
                   </div>
 
-                  <div style={{ minWidth: 96, textAlign: 'right' }}>
+                  <div className="gw-conv-metric-cell gw-conv-metric-ts">
                     <div style={{ fontSize: 11, color: 'var(--gw-text-muted)' }}>{t('最近活跃')}</div>
-                    <div style={{ fontSize: 11, color: 'var(--gw-text-muted)', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 11, color: 'var(--gw-text-muted)', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
                       {formatDateTime(conv.lastTs)}
                     </div>
                   </div>
 
-                  <RightOutlined style={{ fontSize: 12, color: 'var(--gw-text-muted)' }} />
+                  <RightOutlined className="gw-conv-chevron" style={{ fontSize: 12, color: 'var(--gw-text-muted)' }} />
                 </div>
               </div>
             );

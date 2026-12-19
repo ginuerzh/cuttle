@@ -959,6 +959,8 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         />
       ))}
 
+      {!conversationId ? (
+      <>
       <div
         style={
           isMobile
@@ -1044,23 +1046,36 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             </Button>
           </Badge>
         </Popover>
-        <IconAction
-          size="small"
-          label={t('刷新')}
-          icon={<ReloadOutlined />}
-          loading={loading}
-          onClick={() => setTick((n) => n + 1)}
-        />
-        <IconAction
-          size="small"
-          label={t('捕获')}
-          icon={<CameraOutlined />}
-          onClick={() => {
-            setCaptureOpen(true);
-            void loadCaptures();
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            ...(isMobile ? { gridColumn: '1 / -1', justifyContent: 'space-between' } : {}),
           }}
-        />
-        <Typography.Text type="secondary">{t('{count} 条', { count: rows.length })}</Typography.Text>
+        >
+          <Space size={6}>
+            <IconAction
+              size="small"
+              label={t('刷新')}
+              icon={<ReloadOutlined />}
+              loading={loading}
+              onClick={() => setTick((n) => n + 1)}
+            />
+            <IconAction
+              size="small"
+              label={t('捕获')}
+              icon={<CameraOutlined />}
+              onClick={() => {
+                setCaptureOpen(true);
+                void loadCaptures();
+              }}
+            />
+          </Space>
+          <Typography.Text type="secondary" style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
+            {t('{count} 条', { count: rows.length })}
+          </Typography.Text>
+        </div>
       </div>
 
       {activeChips.length > 0 ? (
@@ -1069,20 +1084,24 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
             <Tag
               key={chip.id}
               data-chip={chip.id}
+              className="gw-filter-chip"
               closable
               color="blue"
+              title={chip.label}
               onClose={(e) => {
                 e.preventDefault();
                 chip.onClear();
               }}
             >
-              {chip.label}
+              <span className="gw-filter-chip-text">{chip.label}</span>
             </Tag>
           ))}
-          <Button type="link" size="small" onClick={clearAllFilters} style={{ paddingInline: 4 }}>
+          <Button type="link" size="small" onClick={clearAllFilters} style={{ paddingInline: 4, whiteSpace: 'nowrap' }}>
             {t('清空全部')}
           </Button>
         </div>
+      ) : null}
+      </>
       ) : null}
 
       {conversationId ? (
@@ -1236,6 +1255,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
 
                   <div style={{ flexShrink: 0 }}>
                     <Segmented
+                      className="gw-segmented"
                       size="small"
                       block={isMobile}
                       value={convMode}
@@ -1330,6 +1350,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <Segmented
+                      className="gw-segmented"
                       size="small"
                       value={turnFilter}
                       onChange={(v) => setTurnFilter(v as 'all' | 'main' | 'subagent' | 'anomaly')}
@@ -1380,67 +1401,58 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                           }}
                           style={{ padding: turnDense ? '8px 10px' : '10px 12px' }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                            <Space size={6} wrap style={{ minWidth: 0 }}>
+                          <div className="gw-turn-head">
+                            <div className="gw-turn-head-left">
                               <Tag
                                 color={turn.subagent ? 'purple' : 'blue'}
-                                style={{ marginInlineEnd: 0, fontFamily: 'monospace', fontWeight: 600 }}
+                                style={{ marginInlineEnd: 0, fontFamily: 'monospace', fontWeight: 600, flexShrink: 0 }}
                               >
                                 {`T${turn.turn}`}
                               </Tag>
                               {turn.subagent ? (
-                                <Tag color="purple" style={{ marginInlineEnd: 0 }}>{t('子代理')}</Tag>
+                                <Tag color="purple" style={{ marginInlineEnd: 0, flexShrink: 0 }}>{t('子代理')}</Tag>
                               ) : null}
-                              <Typography.Text strong style={{ fontSize: 12.5, fontFamily: 'monospace' }}>
+                              <Typography.Text strong className="gw-ellipsis" style={{ fontSize: 12.5, fontFamily: 'monospace' }}>
                                 {turn.clientModel || turn.model || turn.requestId}
                               </Typography.Text>
-                              {providerLabel || nodeLabel ? (
-                                <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-                                  {`${providerLabel}${providerLabel && nodeLabel ? '/' : ''}${nodeLabel}`}
-                                </Typography.Text>
-                              ) : null}
-                              <Typography.Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
-                                {formatDateTime(turn.ts)}
-                              </Typography.Text>
-                            </Space>
+                            </div>
 
-                            <Space size={4} wrap>
-                              {turn.inWindow === false ? <Tag style={{ marginInlineEnd: 0 }}>{t('窗口外')}</Tag> : null}
+                            <div className="gw-turn-head-right">
                               {turn.compactionDrop ? <Tag color="orange" style={{ marginInlineEnd: 0 }}>{t('压缩')}</Tag> : null}
                               {turn.truncated ? <TruncatedHint /> : null}
-                              <Typography.Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace' }}>
-                                {`${turn.durationMs}ms${turn.ttftMs ? ` · TTFT ${formatDurationMs(turn.ttftMs)}` : ''}`}
+                              <Typography.Text type="secondary" style={{ fontSize: 11.5, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                {formatDurationMs(turn.durationMs)}
                               </Typography.Text>
                               <Tag color={failed ? 'red' : turn.status >= 300 ? 'orange' : 'green'} style={{ marginInlineEnd: 0, fontFamily: 'monospace' }}>
                                 {turn.status || 'ERR'}
                               </Tag>
-                            </Space>
+                            </div>
+                          </div>
+
+                          <div className="gw-turn-submeta">
+                            {providerLabel || nodeLabel ? (
+                              <span className="gw-ellipsis">{`${providerLabel}${providerLabel && nodeLabel ? '/' : ''}${nodeLabel}`}</span>
+                            ) : null}
+                            <span style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{formatDateTime(turn.ts)}</span>
+                            {turn.ttftMs ? (
+                              <span style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{`TTFT ${formatDurationMs(turn.ttftMs)}`}</span>
+                            ) : null}
+                            {turn.inWindow === false ? <Tag style={{ marginInlineEnd: 0, fontSize: 10 }}>{t('窗口外')}</Tag> : null}
                           </div>
 
                           {!turnDense ? (
-                            <div
-                              style={{
-                                marginTop: 8,
-                                paddingTop: 8,
-                                borderTop: '1px solid var(--gw-border)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: 8,
-                                fontSize: 11.5,
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontFamily: 'monospace' }}>
+                            <div className="gw-turn-foot">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontFamily: 'monospace' }}>
                                 <div
                                   aria-hidden="true"
                                   style={{
-                                    width: 72,
+                                    width: 64,
                                     height: 5,
                                     borderRadius: 999,
                                     background: 'var(--gw-border)',
                                     overflow: 'hidden',
                                     display: 'flex',
+                                    flexShrink: 0,
                                   }}
                                 >
                                   {inputBar.total > 0 ? (
@@ -1454,9 +1466,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                                     </>
                                   ) : null}
                                 </div>
-                                <span>{`${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok`}</span>
+                                <span style={{ whiteSpace: 'nowrap' }}>{`${formatCount(turn.inputTokens)}/${formatCount(turn.outputTokens)} tok`}</span>
                                 {turn.cachedTokens > 0 ? (
-                                  <span style={{ color: '#0891b2' }}>{`${t('缓存')} ${formatCount(turn.cachedTokens)} (${inputBar.cachePct}%)`}</span>
+                                  <span style={{ color: '#0891b2', whiteSpace: 'nowrap' }}>{`${t('缓存')} ${formatCount(turn.cachedTokens)} (${inputBar.cachePct}%)`}</span>
                                 ) : null}
                               </div>
                               {turn.error ? (
@@ -1484,79 +1496,12 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
         })()
       ) : (
         <>
-          <div style={{ marginBottom: 12 }}>
-            <KpiStrip
-              kpi={breakdown?.kpi}
-              previous={breakdown?.previous}
-              loading={loading}
-              failed={breakdownFailed}
-              onPivotErrors={() => setErrorsOnly(true)}
-              onPivotTruncated={() => setTruncated('1')}
-              onPivotEarlyFinish={() => setEarly(true)}
-            />
-          </div>
-
-          {chartWindow ? (
-            <div style={{ marginBottom: 12 }}>
-              <Space wrap style={{ marginBottom: 4 }}>
-                <Typography.Text strong>{t('会话趋势')}</Typography.Text>
-                {zoomStack.length > 1 ? (
-                  <Button
-                    size="small"
-                    type="link"
-                    icon={<RollbackOutlined />}
-                    onClick={() => setZoomStack((stack) => stack.slice(0, -1))}
-                  >
-                    {t('返回上级视图')}
-                  </Button>
-                ) : null}
-                {zoomStack.length > 0 ? (
-                  <IconAction
-                    size="small"
-                    type="link"
-                    label={t('清除缩放')}
-                    icon={<CompressOutlined />}
-                    onClick={() => setZoomStack([])}
-                  />
-                ) : null}
-              </Space>
-              <SessionChart
-                points={series?.points ?? []}
-                from={chartWindow.from}
-                to={chartWindow.to}
-                bucket={chartWindow.bucket}
-                metric={metric}
-                onMetricChange={setMetric}
-                failed={seriesFailed}
-                onSelect={(b) => {
-                  if (b === undefined) {
-                    setZoomStack([]);
-                  } else {
-                    pushZoom({ from: b, to: b + chartWindow.bucket });
-                  }
-                }}
-                onBrushRange={handleBrushRange}
-              />
-            </div>
-          ) : null}
-
-          <div style={{ marginBottom: 12 }}>
-            <BreakdownPanel
-              groupBy={groupBy}
-              onGroupByChange={setGroupBy}
-              data={breakdown ?? undefined}
-              loading={loading}
-              failed={breakdownFailed}
-              activeKey={activeBreakdownKey}
-              onSelectKey={handleBreakdownSelect}
-            />
-          </div>
-
           <div
             data-role="requests-view-switch"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}
           >
             <Segmented
+              className="gw-segmented"
               size="small"
               value={view}
               onChange={(val) => setView(val as 'requests' | 'conversations')}
@@ -1566,6 +1511,78 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
               ]}
             />
           </div>
+
+          {view === 'requests' ? (
+            <>
+              <div style={{ marginBottom: 12 }}>
+                <KpiStrip
+                  kpi={breakdown?.kpi}
+                  previous={breakdown?.previous}
+                  loading={loading}
+                  failed={breakdownFailed}
+                  onPivotErrors={() => setErrorsOnly(true)}
+                  onPivotTruncated={() => setTruncated('1')}
+                  onPivotEarlyFinish={() => setEarly(true)}
+                />
+              </div>
+
+              {chartWindow ? (
+                <div style={{ marginBottom: 12 }}>
+                  <Space wrap style={{ marginBottom: 4 }}>
+                    <Typography.Text strong>{t('会话趋势')}</Typography.Text>
+                    {zoomStack.length > 1 ? (
+                      <Button
+                        size="small"
+                        type="link"
+                        icon={<RollbackOutlined />}
+                        onClick={() => setZoomStack((stack) => stack.slice(0, -1))}
+                      >
+                        {t('返回上级视图')}
+                      </Button>
+                    ) : null}
+                    {zoomStack.length > 0 ? (
+                      <IconAction
+                        size="small"
+                        type="link"
+                        label={t('清除缩放')}
+                        icon={<CompressOutlined />}
+                        onClick={() => setZoomStack([])}
+                      />
+                    ) : null}
+                  </Space>
+                  <SessionChart
+                    points={series?.points ?? []}
+                    from={chartWindow.from}
+                    to={chartWindow.to}
+                    bucket={chartWindow.bucket}
+                    metric={metric}
+                    onMetricChange={setMetric}
+                    failed={seriesFailed}
+                    onSelect={(b) => {
+                      if (b === undefined) {
+                        setZoomStack([]);
+                      } else {
+                        pushZoom({ from: b, to: b + chartWindow.bucket });
+                      }
+                    }}
+                    onBrushRange={handleBrushRange}
+                  />
+                </div>
+              ) : null}
+
+              <div style={{ marginBottom: 12 }}>
+                <BreakdownPanel
+                  groupBy={groupBy}
+                  onGroupByChange={setGroupBy}
+                  data={breakdown ?? undefined}
+                  loading={loading}
+                  failed={breakdownFailed}
+                  activeKey={activeBreakdownKey}
+                  onSelectKey={handleBreakdownSelect}
+                />
+              </div>
+            </>
+          ) : null}
 
           {view === 'conversations' ? (
             <ConversationList
