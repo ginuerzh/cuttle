@@ -4,11 +4,11 @@ import type { GraphNode, NodeKind } from './build';
 import type { PositionMap } from './positions';
 
 const sizes: Record<NodeKind, { w: number; h: number }> = {
-  entrypoint: { w: 250, h: 72 },
-  route: { w: 280, h: 116 },
-  node: { w: 250, h: 96 },
-  provider: { w: 260, h: 82 },
-  unrouted: { w: 210, h: 72 },
+  entrypoint: { w: 266, h: 72 },
+  route: { w: 296, h: 116 },
+  node: { w: 270, h: 96 },
+  provider: { w: 276, h: 82 },
+  unrouted: { w: 224, h: 72 },
 };
 
 /** Estimated footprint of a node, used by both dagre and collision checks. */

@@ -67,9 +67,9 @@ const box: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  borderRadius: 10,
+  borderRadius: 9999,
   border: '1.5px solid',
-  padding: '10px 12px',
+  padding: '10px 18px 10px 10px',
   background: 'var(--gw-surface)',
   fontSize: 12,
   color: 'var(--gw-text)',
@@ -108,7 +108,7 @@ function IconBadge({ color, children, pulse, error }: IconBadgeProps) {
         width: 34,
         height: 34,
         flex: 'none',
-        borderRadius: 9,
+        borderRadius: '50%',
         background: color,
         color: '#fff',
         display: 'flex',
@@ -144,10 +144,45 @@ const MOOD_STYLE: Record<Exclude<NodeMood, 'idle'>, { color: string; label: stri
   healthy: { color: '#16a34a', label: '正常' },
 };
 
+const inlineBadgeStyle: React.CSSProperties = {
+  width: 14,
+  height: 14,
+  fontSize: 13,
+  lineHeight: 1,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  pointerEvents: 'none',
+  flex: 'none',
+};
+
 /**
- * Health badge pinned inside the card's top-right corner. It is absolutely
- * positioned and pointer-transparent so it never changes the node size or
- * blocks node selection and dragging. `title` overrides the tooltip for states
+ * Right-side inline badge rail for capsule nodes. Keeping badges inside the
+ * flex flow avoids clipping against the semicircular pill ends.
+ */
+function BadgeRail({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      data-badge-rail="true"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        flex: 'none',
+        marginLeft: 2,
+        pointerEvents: 'none',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Health badge rendered inside the node's right-side inline rail so it never
+ * clips against the capsule curve. `title` overrides the tooltip for states
  * that carry detail, such as the dead routes of a partially dead node.
  */
 export function NodeMoodBadge({ mood, title }: { mood: NodeMood; title?: string }) {
@@ -159,21 +194,7 @@ export function NodeMoodBadge({ mood, title }: { mood: NodeMood; title?: string 
       role="img"
       aria-label={t(label)}
       title={title ?? t(label)}
-      style={{
-        position: 'absolute',
-        top: 5,
-        right: 6,
-        width: 14,
-        height: 14,
-        color,
-        fontSize: 13,
-        lineHeight: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'none',
-        zIndex: 1,
-      }}
+      style={{ ...inlineBadgeStyle, color }}
     >
       {mood === 'dead' || mood === 'partial' ? (
         <DeadFaceIcon />
@@ -190,8 +211,7 @@ export function NodeMoodBadge({ mood, title }: { mood: NodeMood; title?: string 
 
 /**
  * Marks a draft: an entity with no reference yet. It is amber and sits in the
- * same slot as the mood badge, which a draft never shows because it serves no
- * traffic.
+ * right-side inline rail alongside the mood badge.
  */
 export function DraftBadge({ show }: { show?: boolean }) {
   if (!show) return null;
@@ -201,21 +221,7 @@ export function DraftBadge({ show }: { show?: boolean }) {
       role="img"
       aria-label={t('未连接')}
       title={t('未连接')}
-      style={{
-        position: 'absolute',
-        top: 5,
-        right: 6,
-        width: 14,
-        height: 14,
-        color: '#d97706',
-        fontSize: 13,
-        lineHeight: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'none',
-        zIndex: 1,
-      }}
+      style={{ ...inlineBadgeStyle, color: '#d97706' }}
     >
       <DisconnectOutlined />
     </span>
@@ -223,9 +229,8 @@ export function DraftBadge({ show }: { show?: boolean }) {
 }
 
 /**
- * Marks an entity with an active exact-scope capture rule. It sits in the
- * bottom-right corner, opposite the health badge, and is pointer-transparent
- * so it never blocks selection or changes the node size.
+ * Marks an entity with an active exact-scope capture rule inside the
+ * right-side inline badge rail.
  */
 export function CaptureBadge({ captured }: { captured?: { remaining: number; limit: number } }) {
   if (!captured) return null;
@@ -236,21 +241,7 @@ export function CaptureBadge({ captured }: { captured?: { remaining: number; lim
       role="img"
       aria-label={title}
       title={title}
-      style={{
-        position: 'absolute',
-        bottom: 5,
-        right: 6,
-        width: 14,
-        height: 14,
-        color: '#0891b2',
-        fontSize: 13,
-        lineHeight: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'none',
-        zIndex: 1,
-      }}
+      style={{ ...inlineBadgeStyle, color: '#0891b2' }}
     >
       <CameraOutlined />
     </span>
@@ -278,7 +269,7 @@ export function handleStyle(color: string, connectable = true): React.CSSPropert
 
 export function NodeBody({ label, sub }: { label: string; sub?: string }) {
   return (
-    <div style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0, flex: 1 }}>
       <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>{label}</div>
       {sub ? <div style={{ color: 'var(--gw-node-text-muted)', fontSize: 11, marginTop: 2 }}>{sub}</div> : null}
     </div>
@@ -348,8 +339,12 @@ export function EntrypointNode({ data, selected, isConnectable }: NodeProps<Grap
         <GatewayOutlined />
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
+      {data.unconnected ? (
+        <BadgeRail>
+          <DraftBadge show={data.unconnected} />
+        </BadgeRail>
+      ) : null}
       <NodeStats metrics={data.metrics} />
-      <DraftBadge show={data.unconnected} />
       <Handle type="source" position={Position.Right} isConnectable={isConnectable} style={handleStyle('#6366f1', isConnectable)} />
     </div>
   );
@@ -370,8 +365,12 @@ export function RouteNode({ data, selected, isConnectable }: NodeProps<GraphNode
         <BranchesOutlined />
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
+      {data.captured ? (
+        <BadgeRail>
+          <CaptureBadge captured={data.captured} />
+        </BadgeRail>
+      ) : null}
       <NodeStats metrics={data.metrics} />
-      <CaptureBadge captured={data.captured} />
       <Handle type="source" position={Position.Right} isConnectable={isConnectable} style={handleStyle('#0ea5e9', isConnectable)} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#0ea5e9', isConnectable)} />
     </div>
@@ -401,7 +400,6 @@ export function BindingNode({ data, selected, isConnectable }: NodeProps<GraphNo
         background: data.disabled ? 'var(--gw-node-disabled-bg)' : 'var(--gw-node-binding-bg)',
         opacity: data.disabled ? 0.55 : 1,
         minWidth: 220,
-        paddingRight: 24,
       }}
       title={title}
     >
@@ -413,10 +411,18 @@ export function BindingNode({ data, selected, isConnectable }: NodeProps<GraphNo
         <ApiOutlined />
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
+      {(() => {
+        const mood = nodeMood(data.metrics, data.dead, partial);
+        const hasBadges = mood !== 'idle' || Boolean(data.unconnected) || Boolean(data.captured);
+        return hasBadges ? (
+          <BadgeRail>
+            <NodeMoodBadge mood={mood} title={title} />
+            <DraftBadge show={data.unconnected} />
+            <CaptureBadge captured={data.captured} />
+          </BadgeRail>
+        ) : null;
+      })()}
       <NodeStats metrics={data.metrics} showRate />
-      <NodeMoodBadge mood={nodeMood(data.metrics, data.dead, partial)} title={title} />
-      <DraftBadge show={data.unconnected} />
-      <CaptureBadge captured={data.captured} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#0891b2', isConnectable)} />
       <Handle type="source" position={Position.Right} isConnectable={isConnectable} style={handleStyle('#0891b2', isConnectable)} />
     </div>
@@ -439,8 +445,12 @@ export function ProviderNode({ data, selected, isConnectable }: NodeProps<GraphN
         <CloudServerOutlined />
       </IconBadge>
       <NodeBody label={data.label} sub={data.sub} />
+      {data.captured ? (
+        <BadgeRail>
+          <CaptureBadge captured={data.captured} />
+        </BadgeRail>
+      ) : null}
       <NodeStats metrics={data.metrics} />
-      <CaptureBadge captured={data.captured} />
       <Handle type="target" position={Position.Left} isConnectable={isConnectable} style={handleStyle('#10b981', isConnectable)} />
     </div>
   );

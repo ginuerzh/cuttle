@@ -208,17 +208,19 @@ describe('BindingNode', () => {
     expect(html).not.toContain('data-status');
   });
 
-  it('greys the node icon and shows the dead icon inside the top-right corner', () => {
+  it('greys the node icon and shows the dead icon inside the inline badge rail', () => {
     const html = render({ dead: true });
     expect(html).toContain('background:var(--gw-text-muted)');
+    expect(html).toContain('border-radius:9999px');
+    expect(html).toContain('border-radius:50%');
+    expect(html).toContain('data-badge-rail="true"');
     expect(html).toContain('data-status="dead"');
     expect(html).toContain('aria-label="dead"');
     expect(html).toContain('title="dead"');
     expect(html).toContain('viewBox="0 0 90 90"');
     expect(html).toContain('width="13"');
-    expect(html).toContain('position:absolute');
-    expect(html).toContain('top:5px');
-    expect(html).toContain('right:6px');
+    expect(html).not.toContain('top:5px');
+    expect(html).not.toContain('right:6px');
     expect(html).not.toContain('background:#fff');
     expect(html).not.toContain('box-shadow:0 1px 2px');
     expect(html).not.toContain('ant-badge-status-error');
@@ -267,13 +269,16 @@ describe('BindingNode', () => {
   it('shows the capture badge only when the node is captured', () => {
     setActiveLang('en-US');
     const captured = render({ captured: { remaining: 190, limit: 200 } });
+    expect(captured).toContain('data-badge-rail="true"');
     expect(captured).toContain('data-status="captured"');
     expect(captured).toContain('title="Capturing (remaining 190/200)"');
     expect(captured).toContain('anticon-camera');
-    expect(captured).toContain('bottom:5px');
-    expect(captured).toContain('right:6px');
-    expect(render({})).not.toContain('data-status="captured"');
-    expect(render({})).not.toContain('anticon-camera');
+    expect(captured).not.toContain('bottom:5px');
+    expect(captured).not.toContain('right:6px');
+    const plain = render({});
+    expect(plain).not.toContain('data-badge-rail="true"');
+    expect(plain).not.toContain('data-status="captured"');
+    expect(plain).not.toContain('anticon-camera');
   });
 
   it('shows a smile for healthy traffic and a meh for elevated errors', () => {
