@@ -26,6 +26,10 @@ const OpenCodeSessionHeaderName = "x-opencode-session"
 // OpenCodeSessionRewriter.
 const OpenCodeSessionRewriterName = "cuttle-opencode-session"
 
+// SafeguardsStripRewriterName is the x rewriter-registry name for
+// SafeguardsStripRewriter.
+const SafeguardsStripRewriterName = "cuttle-safeguards-strip"
+
 // HeaderRewriter injects the x session ID into an HTTP header block. It is
 // registered as an x header-rewrite plugin and fails open: a parse error
 // returns the original header block so a diagnostic header cannot break a
@@ -117,4 +121,48 @@ func hasSessionHeader(h http.Header) bool {
 		}
 	}
 	return false
+}
+
+// SafeguardsStripRewriter removes the dangerous-tool-use-2026-09-03 token from
+// the anthropic-beta request header so it stays paired with stripping the
+// top-level safeguards field from the request body. It fails open on header
+// parse errors.
+type SafeguardsStripRewriter struct{}
+
+// Rewrite implements core/rewriter.Rewriter.
+func (r *SafeguardsStripRewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.RewriteOption) ([]byte, error) {
+	_ = ctx
+	_ = opts
+
+	header, err := textproto.NewReader(bufio.NewReader(bytes.NewReader(b))).ReadMIMEHeader()
+	if err != nil {
+		return b, nil
+	}
+	h := http.Header(header)
+	changed := false
+	for name, values := range h {
+		if !strings.EqualFold(name, "anthropic-beta") {
+			continue
+		}
+		combined := strings.Join(values, ",")
+		next, ok := stripAnthropicBetaToken(combined, DangerousToolUseBeta)
+		if !ok {
+			continue
+		}
+		h.Del(name)
+		if next != "" {
+			h.Set("Anthropic-Beta", next)
+		}
+		changed = true
+	}
+	if !changed {
+		return b, nil
+	}
+
+	var out bytes.Buffer
+	if err := h.Write(&out); err != nil {
+		return b, nil
+	}
+	out.WriteString("\r\n")
+	return out.Bytes(), nil
 }
