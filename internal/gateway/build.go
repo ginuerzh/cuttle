@@ -29,6 +29,7 @@ import (
 	"github.com/ginuerzh/cuttle/internal/capture"
 	gwconfig "github.com/ginuerzh/cuttle/internal/config"
 	"github.com/ginuerzh/cuttle/internal/provider"
+	"github.com/ginuerzh/cuttle/internal/safeguards"
 	gwrewriter "github.com/ginuerzh/cuttle/internal/rewriter"
 	"github.com/ginuerzh/cuttle/internal/stats"
 	"github.com/ginuerzh/cuttle/internal/version"
@@ -450,7 +451,20 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 		hops:                make(map[provider.API]hop.Hop, len(inboundGroups)+1),
 		countTokensEstimate: routeNeedsCountTokensEstimate(plans),
 	}
-	def, err := buildVariantHop(r, build, "", plans, cfg.Stats.ConversationTitleValue(), cfg.Stats.ToolAuditValue(), log, facts, captureMgr, &plan.rewriters)
+	sgMode := cfg.Gateway.EffectiveSafeguardsMode(r.SafeguardsMode)
+	sgOpts := safeguardsRuntime{
+		strip: sgMode != gwconfig.SafeguardsModePassthrough,
+	}
+	if sgMode == gwconfig.SafeguardsModeClassifier {
+		clf, lim, err := buildSafeguardsClassifier(cfg, catalog)
+		if err != nil {
+			return plan, fmt.Errorf("route %q: safeguards classifier: %w", r.Name, err)
+		}
+		sgOpts.classifier = clf
+		sgOpts.limits = lim
+		sgOpts.store = safeguards.NewStore()
+	}
+	def, err := buildVariantHop(r, build, "", plans, cfg.Stats.ConversationTitleValue(), cfg.Stats.ToolAuditValue(), sgOpts, log, facts, captureMgr, &plan.rewriters)
 	if err != nil {
 		return plan, err
 	}
@@ -466,7 +480,7 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 		if !needed[group.api] {
 			continue
 		}
-		h, err := buildVariantHop(r, build, group.api, plans, cfg.Stats.ConversationTitleValue(), cfg.Stats.ToolAuditValue(), log, facts, captureMgr, &plan.rewriters)
+		h, err := buildVariantHop(r, build, group.api, plans, cfg.Stats.ConversationTitleValue(), cfg.Stats.ToolAuditValue(), sgOpts, log, facts, captureMgr, &plan.rewriters)
 		if err != nil {
 			return plan, err
 		}
@@ -477,7 +491,14 @@ func buildRoutePlan(cfg *gwconfig.Config, build string, r gwconfig.Route, catalo
 
 // buildVariantHop compiles one route variant. inbound is empty for the fallback
 // variant; otherwise every node uses its per-protocol target when it has one.
-func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans []nodePlan, conversationTitle, toolAudit bool, log logger.Logger, facts *stats.Facts, captureMgr *capture.Manager, names *[]string) (hop.Hop, error) {
+type safeguardsRuntime struct {
+	strip      bool
+	classifier safeguards.Classifier
+	limits     safeguards.Limits
+	store      *safeguards.Store
+}
+
+func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans []nodePlan, conversationTitle, toolAudit bool, sg safeguardsRuntime, log logger.Logger, facts *stats.Facts, captureMgr *capture.Manager, names *[]string) (hop.Hop, error) {
 	variant := variantKey(inbound)
 	var nodes []*xconfig.NodeConfig
 	for _, np := range plans {
@@ -491,11 +512,11 @@ func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans
 		// unregistered and replaced by the next node's engine, so every node
 		// of the route would run the last node's target model.
 		name := buildRewriterName(build, r.ID, variant, np.node.ID)
-		if err := registerRewriter(name, np.provider, np.node, target, r.ID, conversationTitle, toolAudit, facts, captureMgr, log); err != nil {
+		if err := registerRewriter(name, np.provider, np.node, target, r.ID, conversationTitle, toolAudit, sg, facts, captureMgr, log); err != nil {
 			return nil, err
 		}
 		*names = append(*names, name)
-		ns, err := buildNodes(np.provider, np.node, np.keys, r, target, name)
+		ns, err := buildNodes(np.provider, np.node, np.keys, r, target, name, sg.strip)
 		if err != nil {
 			return nil, fmt.Errorf("node %q: %w", np.node.Name, err)
 		}
@@ -585,7 +606,7 @@ func resolveNodeKeys(p gwconfig.Provider, n gwconfig.Node) ([]gwconfig.ProviderK
 // and node ids (plus the key id when the node spreads across several keys) form
 // the x node name that stats parses back into entities. The node metadata keeps
 // the route and node ids for route health.
-func buildNodes(p gwconfig.Provider, n gwconfig.Node, keys []gwconfig.ProviderKey, route gwconfig.Route, target upstreamTarget, rewriter string) ([]*xconfig.NodeConfig, error) {
+func buildNodes(p gwconfig.Provider, n gwconfig.Node, keys []gwconfig.ProviderKey, route gwconfig.Route, target upstreamTarget, rewriter string, stripSafeguards bool) ([]*xconfig.NodeConfig, error) {
 	auth := target.auth
 
 	u, err := url.Parse(strings.TrimSpace(target.baseURL))
@@ -713,9 +734,16 @@ func buildNodes(p gwconfig.Provider, n gwconfig.Node, keys []gwconfig.ProviderKe
 			// Session affinity is an OpenCode Go requirement. Attach this
 			// rewriter only to that provider's nodes; it must never run for
 			// generic, CommandCode or DeepSeek providers.
-			nodeCfg.HTTP.RewriteRequestHeader = []xconfig.HTTPHeaderRewriteConfig{{
+			nodeCfg.HTTP.RewriteRequestHeader = append(nodeCfg.HTTP.RewriteRequestHeader, xconfig.HTTPHeaderRewriteConfig{
 				Rewriter: gwrewriter.OpenCodeSessionRewriterName,
-			}}
+			})
+		}
+		if stripSafeguards {
+			// Keep dangerous-tool-use-2026-09-03 header stripping paired with
+			// body safeguards removal.
+			nodeCfg.HTTP.RewriteRequestHeader = append(nodeCfg.HTTP.RewriteRequestHeader, xconfig.HTTPHeaderRewriteConfig{
+				Rewriter: gwrewriter.SafeguardsStripRewriterName,
+			})
 		}
 		nodes = append(nodes, nodeCfg)
 	}
@@ -774,6 +802,7 @@ func registerHeaderRewriter() error {
 	}{
 		{gwrewriter.RequestIDRewriterName, &gwrewriter.HeaderRewriter{}},
 		{gwrewriter.OpenCodeSessionRewriterName, &gwrewriter.OpenCodeSessionRewriter{}},
+		{gwrewriter.SafeguardsStripRewriterName, &gwrewriter.SafeguardsStripRewriter{}},
 	} {
 		registry.RewriterRegistry().Unregister(item.name)
 		if err := registry.RewriterRegistry().Register(item.name, item.rewriter); err != nil {
@@ -802,7 +831,7 @@ func unregisterRewriters(names []string) {
 // and node. It must run before ParseHop because node parsing resolves rewriters
 // from the registry. The engine reports ids, so facts and captures are
 // attributed by id.
-func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target upstreamTarget, routeID string, conversationTitle, toolAudit bool, facts *stats.Facts, captureMgr *capture.Manager, log logger.Logger) error {
+func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target upstreamTarget, routeID string, conversationTitle, toolAudit bool, sg safeguardsRuntime, facts *stats.Facts, captureMgr *capture.Manager, log logger.Logger) error {
 	registry.RewriterRegistry().Unregister(name)
 	if err := registry.RewriterRegistry().Register(name, gwrewriter.New(newNodeEngine(target), gwrewriter.Options{
 		Provider:        p.ID,
@@ -817,6 +846,10 @@ func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target 
 		// endpoint is a shim that rejects stop sequences; drop them instead of
 		// failing the whole request upstream.
 		DropStopSequences: target.responsesOnly,
+		StripSafeguards:      sg.strip,
+		SafeguardsClassifier: sg.classifier,
+		SafeguardsLimits:     sg.limits,
+		SafeguardsStore:      sg.store,
 		ConversationTitle: conversationTitle,
 		ToolAudit:         toolAudit,
 		Sink:              facts,
@@ -839,4 +872,86 @@ func newNodeEngine(target upstreamTarget) *engine.Engine {
 			return targetModel, engineProto, ""
 		},
 	})
+}
+
+func buildSafeguardsClassifier(cfg *gwconfig.Config, catalog catalogInfo) (safeguards.Classifier, safeguards.Limits, error) {
+	ref := strings.TrimSpace(cfg.Gateway.Safeguards.ClassifierNode)
+	if ref == "" {
+		return nil, safeguards.Limits{}, fmt.Errorf("gateway.safeguards.classifierNode is required")
+	}
+	n, ok := cfg.Node(ref)
+	if !ok {
+		return nil, safeguards.Limits{}, fmt.Errorf("unknown classifier node %q", ref)
+	}
+	p, ok := cfg.Provider(n.Provider)
+	if !ok {
+		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: unknown provider %q", n.Name, n.Provider)
+	}
+	provider := *p
+	if strings.TrimSpace(provider.UserAgent) == "" {
+		provider.UserAgent = cfg.Gateway.UserAgent
+	}
+	targets, err := compileNodeTargets(provider, *n, catalog)
+	if err != nil {
+		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: %w", n.Name, err)
+	}
+	keys, err := resolveNodeKeys(provider, *n)
+	if err != nil {
+		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: %w", n.Name, err)
+	}
+	target := targets.defaultTarget
+	key := ""
+	if len(keys) > 0 {
+		key = keys[0].Key
+	}
+	endpoint := safeguardsEndpoint(target.baseURL, string(target.api))
+	headers := make(map[string]string, len(target.auth.Extra)+len(provider.Headers)+2)
+	if key != "" {
+		if target.auth.Header != "" {
+			headers[target.auth.Header] = target.auth.Prefix + key
+		}
+		for _, kh := range target.auth.KeyHeaders {
+			if kh.Header != "" {
+				headers[kh.Header] = kh.Prefix + key
+			}
+		}
+	}
+	ua := strings.TrimSpace(provider.UserAgent)
+	if ua == "" {
+		ua = "cuttle/" + version.Current().Version
+	}
+	headers["User-Agent"] = ua
+	for k, v := range provider.Headers {
+		headers[http.CanonicalHeaderKey(k)] = v
+	}
+	for k, v := range target.auth.Extra {
+		headers[k] = v
+	}
+	lim := safeguards.Limits{
+		TranscriptCharBudget: cfg.Gateway.Safeguards.TranscriptCharBudget,
+		EntryCharLimit:       cfg.Gateway.Safeguards.EntryCharLimit,
+		ToolResultCharLimit:  cfg.Gateway.Safeguards.ToolResultCharLimit,
+	}.WithDefaults()
+	clf := safeguards.NewHTTPClient(safeguards.ClientConfig{
+		Endpoint: endpoint,
+		Protocol: string(target.api),
+		Model:    target.targetModel,
+		Timeout:  time.Duration(cfg.Gateway.Safeguards.Timeout),
+		Headers:  headers,
+	})
+	return clf, lim, nil
+}
+
+func safeguardsEndpoint(baseURL, api string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.EqualFold(api, "anthropic") {
+		if strings.HasSuffix(base, "/v1") {
+			return base + "/messages"
+		}
+		return base + "/v1/messages"
+	}
+	if strings.HasSuffix(base, "/v1") {
+		return base + "/chat/completions"
+	}
+	return base + "/v1/chat/completions"
 }

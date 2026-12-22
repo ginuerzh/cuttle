@@ -47,6 +47,40 @@ type Gateway struct {
 	// Keys are named data-plane access credentials. No entries keeps the
 	// gateway open; any entry requires authentication.
 	Keys []GatewayKey `yaml:"keys,omitempty" json:"keys,omitempty"`
+	// Safeguards configures handling of Claude Code auto mode safeguards and
+	// the paired dangerous-tool-use anthropic-beta header.
+	Safeguards Safeguards `yaml:"safeguards,omitempty" json:"safeguards,omitempty"`
+}
+
+// Safeguards modes control how the gateway treats Claude Code auto mode
+// safeguards payloads and the paired dangerous-tool-use anthropic-beta header.
+const (
+	SafeguardsModeStrip       = "strip"
+	SafeguardsModePassthrough = "passthrough"
+	SafeguardsModeClassifier  = "classifier"
+)
+
+// Safeguards holds default policy and classifier parameters for auto mode
+// dangerous-tool-use reviews.
+type Safeguards struct {
+	Mode                 string   `yaml:"mode,omitempty" json:"mode,omitempty"`
+	ClassifierNode       string   `yaml:"classifierNode,omitempty" json:"classifierNode,omitempty"`
+	Timeout              Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	TranscriptCharBudget int      `yaml:"transcriptCharBudget,omitempty" json:"transcriptCharBudget,omitempty"`
+	EntryCharLimit       int      `yaml:"entryCharLimit,omitempty" json:"entryCharLimit,omitempty"`
+	ToolResultCharLimit  int      `yaml:"toolResultCharLimit,omitempty" json:"toolResultCharLimit,omitempty"`
+}
+
+// EffectiveSafeguardsMode returns the route's safeguards mode, falling back to
+// the gateway default (and finally SafeguardsModeStrip).
+func (g Gateway) EffectiveSafeguardsMode(routeOverride string) string {
+	if m := strings.ToLower(strings.TrimSpace(routeOverride)); m != "" {
+		return m
+	}
+	if m := strings.ToLower(strings.TrimSpace(g.Safeguards.Mode)); m != "" {
+		return m
+	}
+	return SafeguardsModeStrip
 }
 
 // GatewayKey is one named data-plane access credential. Enabled defaults to
@@ -318,8 +352,9 @@ type Route struct {
 	Strategy    string   `yaml:"strategy,omitempty" json:"strategy,omitempty"`
 	MaxFails    int      `yaml:"maxFails,omitempty" json:"maxFails,omitempty"`
 	FailTimeout Duration `yaml:"failTimeout,omitempty" json:"failTimeout,omitempty"`
-	Retries     int      `yaml:"retries,omitempty" json:"retries,omitempty"`
-	RetryCodes  string   `yaml:"retryCodes,omitempty" json:"retryCodes,omitempty"`
+	Retries        int      `yaml:"retries,omitempty" json:"retries,omitempty"`
+	RetryCodes     string   `yaml:"retryCodes,omitempty" json:"retryCodes,omitempty"`
+	SafeguardsMode string   `yaml:"safeguardsMode,omitempty" json:"safeguardsMode,omitempty"`
 }
 
 // Duration is a time.Duration that unmarshals from strings like "12h".
@@ -620,6 +655,23 @@ func (c *Config) applyDefaults() {
 		k.Name = strings.TrimSpace(k.Name)
 		k.Key = strings.TrimSpace(k.Key)
 	}
+	c.Gateway.Safeguards.Mode = strings.ToLower(strings.TrimSpace(c.Gateway.Safeguards.Mode))
+	if c.Gateway.Safeguards.Mode == "" {
+		c.Gateway.Safeguards.Mode = SafeguardsModeStrip
+	}
+	c.Gateway.Safeguards.ClassifierNode = strings.TrimSpace(c.Gateway.Safeguards.ClassifierNode)
+	if c.Gateway.Safeguards.Timeout == 0 {
+		c.Gateway.Safeguards.Timeout = Duration(30 * time.Second)
+	}
+	if c.Gateway.Safeguards.TranscriptCharBudget == 0 {
+		c.Gateway.Safeguards.TranscriptCharBudget = 24000
+	}
+	if c.Gateway.Safeguards.EntryCharLimit == 0 {
+		c.Gateway.Safeguards.EntryCharLimit = 2000
+	}
+	if c.Gateway.Safeguards.ToolResultCharLimit == 0 {
+		c.Gateway.Safeguards.ToolResultCharLimit = 500
+	}
 	if c.Admin.Listen == "" {
 		c.Admin.Listen = "127.0.0.1:8788"
 	}
@@ -770,6 +822,7 @@ func (c *Config) applyDefaults() {
 		if c.Routes[i].RetryCodes == "" {
 			c.Routes[i].RetryCodes = "429,5xx"
 		}
+		c.Routes[i].SafeguardsMode = strings.ToLower(strings.TrimSpace(c.Routes[i].SafeguardsMode))
 	}
 }
 
@@ -1276,6 +1329,10 @@ func Validate(c *Config) error {
 		}
 	}
 
+	if err := validateSafeguardsConfig(c.Gateway.Safeguards, nodeIDs, nodeIDByName); err != nil {
+		return err
+	}
+
 	routes := make(map[string]bool, len(c.Routes))
 	routeIDs := make(map[string]bool, len(c.Routes))
 	routeIDByName := make(map[string]string, len(c.Routes))
@@ -1317,6 +1374,14 @@ func Validate(c *Config) error {
 		if r.RetryCodes != "" {
 			if _, err := parseRetryCodes(r.RetryCodes); err != nil {
 				return fmt.Errorf("route %q: retryCodes: %w", name, err)
+			}
+		}
+		if mode := strings.ToLower(strings.TrimSpace(r.SafeguardsMode)); mode != "" {
+			if !isValidSafeguardsMode(mode) {
+				return fmt.Errorf("route %q: safeguardsMode must be strip, passthrough or classifier", name)
+			}
+			if mode == SafeguardsModeClassifier && strings.TrimSpace(c.Gateway.Safeguards.ClassifierNode) == "" {
+				return fmt.Errorf("route %q: safeguardsMode classifier requires gateway.safeguards.classifierNode", name)
 			}
 		}
 		used := make(map[string]bool, len(r.Nodes))
@@ -1683,4 +1748,39 @@ func globMatch(pattern, s string) bool {
 		rest = rest[idx+len(parts[i]):]
 	}
 	return true
+}
+
+func isValidSafeguardsMode(mode string) bool {
+	switch mode {
+	case SafeguardsModeStrip, SafeguardsModePassthrough, SafeguardsModeClassifier:
+		return true
+	}
+	return false
+}
+
+func validateSafeguardsConfig(s Safeguards, nodeIDs map[string]bool, nodeIDByName map[string]string) error {
+	mode := strings.ToLower(strings.TrimSpace(s.Mode))
+	if mode != "" && !isValidSafeguardsMode(mode) {
+		return fmt.Errorf("gateway.safeguards.mode must be strip, passthrough or classifier")
+	}
+	if s.Timeout < 0 {
+		return fmt.Errorf("gateway.safeguards.timeout must be >= 0")
+	}
+	if s.TranscriptCharBudget < 0 {
+		return fmt.Errorf("gateway.safeguards.transcriptCharBudget must be >= 0")
+	}
+	if s.EntryCharLimit < 0 {
+		return fmt.Errorf("gateway.safeguards.entryCharLimit must be >= 0")
+	}
+	if s.ToolResultCharLimit < 0 {
+		return fmt.Errorf("gateway.safeguards.toolResultCharLimit must be >= 0")
+	}
+	ref := strings.TrimSpace(s.ClassifierNode)
+	if ref != "" && !nodeIDs[ref] {
+		return nameRefError("gateway.safeguards", "classifierNode", ref, nodeIDByName)
+	}
+	if mode == SafeguardsModeClassifier && ref == "" {
+		return fmt.Errorf("gateway.safeguards.mode classifier requires gateway.safeguards.classifierNode")
+	}
+	return nil
 }

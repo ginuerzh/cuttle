@@ -17,6 +17,7 @@ import (
 	"github.com/ginuerzh/cuttle/internal/agent"
 	"github.com/ginuerzh/cuttle/internal/capture"
 	"github.com/ginuerzh/cuttle/internal/effort"
+	"github.com/ginuerzh/cuttle/internal/safeguards"
 	"github.com/ginuerzh/cuttle/internal/toolaudit"
 
 	"github.com/ginuerzh/llm-api-converter/engine"
@@ -60,6 +61,15 @@ type Options struct {
 	// target model is served only through the Responses API, whose shim rejects
 	// it. It never affects response bodies or count_tokens requests.
 	DropStopSequences bool
+	// StripSafeguards removes the top-level safeguards field on requests so it
+	// stays paired with stripping dangerous-tool-use-2026-09-03 from
+	// anthropic-beta.
+	StripSafeguards bool
+	// SafeguardsClassifier runs external dangerous-tool-use reviews when a
+	// request carries safeguards. Nil disables classifier evaluation.
+	SafeguardsClassifier safeguards.Classifier
+	SafeguardsLimits     safeguards.Limits
+	SafeguardsStore      *safeguards.Store
 	// ConversationTitle enables redacted first-turn user title extraction.
 	ConversationTitle bool
 	// ToolAudit enables structured tool-call and audit-fact extraction.
@@ -130,6 +140,16 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 	if isRequest && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
 		r.extractToolAuditRequest(meta, original, convID)
 	}
+	if isRequest && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil && !isCountTokensURI(meta.URI) {
+		if rc, ok := safeguards.Extract(original, r.opts.SafeguardsLimits); ok {
+			r.opts.SafeguardsStore.Put(meta.SID, rc)
+		}
+	}
+	if isRequest && r.opts.StripSafeguards && !isCountTokensURI(meta.URI) {
+		if stripped, ok := stripSafeguardsField(b); ok {
+			b = stripped
+		}
+	}
 	if isRequest && !isCountTokensURI(meta.URI) {
 		b = r.clampRequestEffort(meta, b, ceiling, clientEffort)
 	}
@@ -197,6 +217,26 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 	if strings.EqualFold(meta.Direction, "response") && meta.SSEPhase == "" {
 		if shaped := shapeOverflow(res.Data, inbound, r.opts.ContextLimit); shaped != nil {
 			res.Data = shaped
+		}
+	}
+	if strings.EqualFold(meta.Direction, "response") && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil && !isCountTokensURI(meta.URI) {
+		if meta.SSEPhase == "" {
+			if rc := r.opts.SafeguardsStore.Take(meta.SID); rc != nil {
+				verdict := r.opts.SafeguardsClassifier.Evaluate(ctx, rc)
+				if injected, ok := safeguards.InjectNonStreaming(res.Data, verdict); ok {
+					res.Data = injected
+				}
+			}
+		} else if safeguards.IsMessageDelta(res.Data) {
+			if rc := r.opts.SafeguardsStore.Take(meta.SID); rc != nil {
+				verdict := r.opts.SafeguardsClassifier.Evaluate(ctx, rc)
+				if injected, ok := safeguards.InjectMessageDelta(res.Data, verdict); ok {
+					res.Data = injected
+				}
+			}
+		} else if strings.EqualFold(meta.SSEPhase, "end") {
+			// Ensure contexts are released even if the stream ended without message_delta.
+			_ = r.opts.SafeguardsStore.Take(meta.SID)
 		}
 	}
 	if strings.EqualFold(meta.Direction, "request") && r.opts.MaxOutputTokens > 0 && !isCountTokensURI(meta.URI) {
