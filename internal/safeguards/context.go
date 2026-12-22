@@ -3,6 +3,7 @@ package safeguards
 import (
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 )
 
 // Default transcript trimming thresholds matching LiteLLM's defaults.
@@ -203,12 +204,20 @@ func truncateEnd(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
 	}
-	return s[:max] + "..."
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:max]) + "..."
 }
 
 func truncateStart(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
 	}
-	return "..." + s[len(s)-max:]
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	runes := []rune(s)
+	return "..." + string(runes[len(runes)-max:])
 }

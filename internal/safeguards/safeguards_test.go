@@ -1,6 +1,7 @@
 package safeguards
 
 import (
+	"unicode/utf8"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -170,5 +171,41 @@ func TestInjectNonStreamingAndMessageDelta(t *testing.T) {
 	s := string(dOut)
 	if !strings.Contains(s, "event: message_delta") || !strings.Contains(s, `"safeguard_results"`) || !strings.Contains(s, `"stop_reason":"tool_use"`) || !strings.Contains(s, `"output_tokens":42`) {
 		t.Fatalf("unexpected injected message_delta: %q", s)
+	}
+}
+
+func TestTruncateUTF8Safe(t *testing.T) {
+	s := "你好世界abc"
+	gotEnd := truncateEnd(s, 3)
+	if !utf8.ValidString(gotEnd) || gotEnd != "你好世..." {
+		t.Fatalf("truncateEnd(%q, 3) = %q (valid=%v)", s, gotEnd, utf8.ValidString(gotEnd))
+	}
+	gotStart := truncateStart(s, 4)
+	if !utf8.ValidString(gotStart) || gotStart != "...界abc" {
+		t.Fatalf("truncateStart(%q, 4) = %q (valid=%v)", s, gotStart, utf8.ValidString(gotStart))
+	}
+}
+
+func TestStoreTTLAndCap(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := &Store{
+		items:    make(map[string]storeEntry),
+		ttl:      5 * time.Minute,
+		maxItems: 2,
+		now:      func() time.Time { return now },
+	}
+	s.Put("s1", &ReviewContext{})
+	now = now.Add(1 * time.Minute)
+	s.Put("s2", &ReviewContext{})
+	now = now.Add(1 * time.Minute)
+	// Cap is 2, so inserting s3 should evict oldest (s1).
+	s.Put("s3", &ReviewContext{})
+	if s.Take("s1") != nil {
+		t.Fatal("expected oldest entry s1 to be evicted")
+	}
+	// Advance past TTL for s2/s3.
+	now = now.Add(6 * time.Minute)
+	if s.Take("s2") != nil {
+		t.Fatal("expected expired entry s2 to return nil")
 	}
 }
