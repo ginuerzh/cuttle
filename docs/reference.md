@@ -601,7 +601,7 @@ Optional settings under `gateway.safeguards` include the following.
 
 Quota counters are in memory, shared by route variants, and reset on reload or restart. Replicas count independently. Anonymous callers share a bucket. Keep classifier credentials and spending limits at the provider as well. The gateway bounds a review to 256 tool calls and 4 MiB of collected tool data.
 
-Use streaming upstreams that flush SSE events without a fixed Content-Length. With go-gost/x v0.32.0 a buffered stream with a fixed length can be truncated if conversion or review changes its size.
+For lower latency, configure upstreams to flush each SSE event. When an upstream buffers the stream and sets Content-Length, the gateway drops that length during rewriting and uses chunked transfer for HTTP/1.1. This lets the client receive the final review and message_stop even when conversion expands the body.
 
 ### Top level
 

@@ -85,7 +85,11 @@ func TestAutoReview(t *testing.T) {
 					cfg.Gateway.Safeguards = config.Safeguards{ClassifierNode: "n_0000000002", AllowedGatewayKeys: []string{testGatewayKeyID}, RequestsPerMinute: 2}
 				}
 				gw := startGateway(t, cfg)
-				for _, model := range []string{"claude", "alias"} {
+				models := []string{"claude", "alias"}
+				if native {
+					models = append(models, "CLAUDE")
+				}
+				for _, model := range models {
 					req := fmt.Sprintf(`{"model":"%s","stream":%t,"max_tokens":100,"messages":[{"role":"user","content":"check dir"}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}],"safeguards":[{"type":"dangerous_tool_use","classifier_context":{"live_cwd":"/repo"}}]}`, model, stream)
 					resp, out := authRequest(t, gw, "POST", "/v1/messages?beta=true", req, map[string]string{"x-api-key": "client-key", "Content-Type": "application/json", "anthropic-beta": "keep-me," + rewriter.DangerousToolUseBeta})
 					if resp.StatusCode != 200 || !strings.Contains(out, `"id":"A"`) || !strings.Contains(out, `"id":"B"`) {
@@ -128,8 +132,9 @@ func TestReviewPolicy(t *testing.T) {
 }
 
 func TestReviewConvertedChat(t *testing.T) {
-	for _, stream := range []bool{false, true} {
-		t.Run(fmt.Sprint(stream), func(t *testing.T) {
+	for _, mode := range []string{"json", "flushed", "buffered"} {
+		t.Run(mode, func(t *testing.T) {
+			stream := mode != "json"
 			var hits atomic.Int32
 			up := testUpstream(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
@@ -151,15 +156,23 @@ func TestReviewConvertedChat(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				w.(http.Flusher).Flush()
+				// A buffered upstream sends a complete, fixed-size SSE body.
+				// Both protocol conversion and the review can increase its length.
+				var buf strings.Builder
 				for _, part := range []string{
 					`{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"run","arguments":""}}]}}`,
 					`{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]}}`,
 					`{"index":0,"delta":{},"finish_reason":"tool_calls"}`,
 				} {
-					fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"model\",\"choices\":[%s]}\n\n", part)
+					fmt.Fprintf(&buf, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"model\":\"model\",\"choices\":[%s]}\n\n", part)
 				}
-				io.WriteString(w, "data: [DONE]\n\n")
+				buf.WriteString("data: [DONE]\n\n")
+				if mode == "buffered" {
+					w.Header().Set("Content-Length", fmt.Sprint(buf.Len()))
+				} else {
+					w.(http.Flusher).Flush()
+				}
+				io.WriteString(w, buf.String())
 			}))
 			defer up.Close()
 			cfg := testConfig(up.URL)
@@ -169,9 +182,19 @@ func TestReviewConvertedChat(t *testing.T) {
 			cfg.Nodes = append(cfg.Nodes, config.Node{ID: "n_0000000002", Name: "judge", Model: "judge", API: "anthropic", Provider: testProviderID})
 			cfg.Gateway.Safeguards = config.Safeguards{Mode: "classifier", ClassifierNode: "n_0000000002"}
 			gw := startGateway(t, cfg)
-			_, out := authRequest(t, gw, "POST", "/v1/messages", fmt.Sprintf(`{"model":"model","stream":%t,"max_tokens":128,"messages":[{"role":"user","content":"check"}],"tools":[{"name":"run","input_schema":{"type":"object"}}],"safeguards":[{"type":"dangerous_tool_use"}]}`, stream), map[string]string{"Content-Type": "application/json", "Anthropic-Beta": rewriter.DangerousToolUseBeta})
-			if hits.Load() != 1 || !strings.Contains(out, `"call_1":{"type":"evaluated","outcome":"flagged"}`) {
-				t.Fatalf("hits=%d response=%s", hits.Load(), out)
+			resp, out := authRequest(t, gw, "POST", "/v1/messages", fmt.Sprintf(`{"model":"model","stream":%t,"max_tokens":128,"messages":[{"role":"user","content":"check"}],"tools":[{"name":"run","input_schema":{"type":"object"}}],"safeguards":[{"type":"dangerous_tool_use"}]}`, stream), map[string]string{"Content-Type": "application/json", "Anthropic-Beta": rewriter.DangerousToolUseBeta})
+			const verdict = `"call_1":{"type":"evaluated","outcome":"flagged"}`
+			if resp.StatusCode != http.StatusOK || hits.Load() != 1 || !strings.Contains(out, verdict) {
+				t.Fatalf("status=%d hits=%d response=%s", resp.StatusCode, hits.Load(), out)
+			}
+			if mode == "buffered" && (resp.ContentLength != -1 || resp.Header.Get("Content-Length") != "" || strings.Join(resp.TransferEncoding, ",") != "chunked") {
+				t.Fatalf("stale SSE framing: length=%d headers=%v encoding=%v", resp.ContentLength, resp.Header, resp.TransferEncoding)
+			}
+			if stream {
+				const stop = `data: {"type":"message_stop"}`
+				if !strings.Contains(out, `"id":"call_1"`) || strings.Count(out, stop) != 1 || strings.Index(out, stop) < strings.Index(out, verdict) || !strings.HasSuffix(strings.TrimSpace(out), stop) {
+					t.Fatalf("missing tool ID or terminal event after review: %s", out)
+				}
 			}
 		})
 	}

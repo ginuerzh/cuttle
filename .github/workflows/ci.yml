@@ -44,6 +44,8 @@ jobs:
 
   go:
     runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
     steps:
       - name: Checkout cuttle
         uses: actions/checkout@v7
@@ -60,7 +62,10 @@ jobs:
           touch internal/admin/dist/.keep
 
       - name: Verify modules
-        run: go mod verify
+        run: |
+          go mod tidy -diff
+          go mod verify
+          go list -mod=readonly -m github.com/ginuerzh/llm-api-converter github.com/go-gost/x
 
       - name: Vet
         run: go vet ./...

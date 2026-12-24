@@ -23,7 +23,6 @@ import (
 	xrouting "github.com/go-gost/x/routing"
 	xs "github.com/go-gost/x/selector"
 
-	"github.com/ginuerzh/llm-api-converter/convert"
 	"github.com/ginuerzh/llm-api-converter/engine"
 
 	"github.com/ginuerzh/cuttle/internal/agent"
@@ -869,9 +868,7 @@ func newNodeEngine(target upstreamTarget) *engine.Engine {
 	targetModel := target.targetModel
 	engineProto := engineProtocol(target.api)
 	return engine.New(engine.Options{
-		Model: targetModel,
-		// v0.8.2 only installs the resolver protocol if the model name changes.
-		ModelMap:  convert.ModelMap{{SourcePrefix: strings.ToLower(targetModel), TargetModel: targetModel, Protocol: engineProto}},
+		Model:     targetModel,
 		MaxTokens: 8192,
 		Cache:     "memory",
 		ResolveModel: func(string, string) (string, string, string) {
