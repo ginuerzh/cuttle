@@ -13,7 +13,7 @@ func InjectNonStreaming(body []byte, res Result) ([]byte, bool) {
 		return body, false
 	}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
+	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
 		return body, false
 	}
 	encoded, err := MarshalResults(res)

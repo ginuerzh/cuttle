@@ -577,6 +577,32 @@ A config file is optional; see [Zero-config first run](#zero-config-first-run)
 for the generated path and the four first-run environment variables. Once a
 config exists, it is the source of truth and those variables are not reapplied.
 
+### Claude Code tool review
+
+`routes[].safeguardsMode` overrides `gateway.safeguards.mode`. Check for an explicit `strip` in configurations saved by earlier releases.
+
+| Mode | Behavior |
+| --- | --- |
+| `passthrough` (default) | On an Anthropic target, forward `safeguards` and the matching beta token. Use an eligible Claude endpoint for [Anthropic server review](https://code.claude.com/docs/en/llm-gateway-protocol#debug-auto-mode-checks). Other target protocols drop the pair. |
+| `strip` | Remove both fields for upstreams that reject them. This disables native review. |
+| `classifier` | Remove the pair and send the conversation excerpt, classifier context and complete pending tool arguments to the configured review node. This is an independent gateway policy with its own data transfer and usage charges. Anthropic support and client acceptance are unverified. |
+
+For classifier mode, set `gateway.safeguards.classifierNode` to an enabled node ID with a Chat Completions or Anthropic Messages endpoint. Pin its API if necessary. Use a trusted reviewer and enable gateway authentication. The classifier receives one batch per turn with complete calls. Its reply must contain a `verdicts` object keyed by exact tool ID, each with a boolean `flagged` and optional string `explanation`. The previous single-outcome format is rejected. Native verdicts take precedence except for explicit unsupported status. Missing verdicts, truncated calls, denials and classifier errors never imply approval. A client must require a valid verdict for each tool. Incomplete or interrupted streams may have no final verdict.
+
+Optional settings under `gateway.safeguards` include the following.
+
+| Setting | Meaning |
+| --- | --- |
+| `allowedGatewayKeys` | Array of gateway key IDs permitted to invoke the classifier. Empty allows all callers admitted by gateway authentication. |
+| `requestsPerMinute` | Classifier calls per caller per route in a UTC minute. Zero disables this limit. |
+| `dailyTokenBudget` | Estimated tokens per caller per route per UTC day. Zero disables this limit. Each attempt reserves estimated input plus the full 2,048-token output allowance up front. This estimate can differ from provider billing. |
+| `timeout` | One classifier attempt, default 30s. |
+| `transcriptCharBudget`, `entryCharLimit`, `toolResultCharLimit` | History limits, default 24,000, 2,000 and 500. Pending arguments are never clipped to fit history. |
+
+Quota counters are in memory, shared by route variants, and reset on reload or restart. Replicas count independently. Anonymous callers share a bucket. Keep classifier credentials and spending limits at the provider as well. The gateway bounds a review to 256 tool calls and 4 MiB of collected tool data.
+
+For lower latency, configure upstreams to flush each SSE event. When an upstream buffers the stream and sets Content-Length, the gateway drops that length during rewriting and uses chunked transfer for HTTP/1.1. This lets the client receive the final review and message_stop even when conversion expands the body.
+
 ### Top level
 
 ```yaml

@@ -94,6 +94,10 @@ bind-mounted `/data` must be writable by it. A newly created `/data` is `0700`;
 a pre-existing or bind-mounted directory keeps its mode, and startup warns if it
 is accessible by group or other.
 
+## Claude Code tool review
+
+Check the mounted YAML when upgrading. Native Anthropic routes now default to `passthrough`. A saved `strip` value still applies. Each replica keeps its own optional classifier quotas in memory. See [configuration and data handling](docs/reference.md#claude-code-tool-review).
+
 ## GitHub Actions
 
 `.github/workflows/docker.yml` builds `linux/amd64` and `linux/arm64` images and

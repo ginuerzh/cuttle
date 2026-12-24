@@ -7,8 +7,8 @@ import (
 
 func TestEffectiveSafeguardsMode(t *testing.T) {
 	g := Gateway{}
-	if got := g.EffectiveSafeguardsMode(""); got != SafeguardsModeStrip {
-		t.Fatalf("empty default = %q, want %q", got, SafeguardsModeStrip)
+	if got := g.EffectiveSafeguardsMode(""); got != SafeguardsModePassthrough {
+		t.Fatalf("empty default = %q, want %q", got, SafeguardsModePassthrough)
 	}
 	if got := g.EffectiveSafeguardsMode("Passthrough"); got != SafeguardsModePassthrough {
 		t.Fatalf("route override = %q, want %q", got, SafeguardsModePassthrough)
@@ -47,5 +47,20 @@ func TestValidateSafeguardsConfig(t *testing.T) {
 	}
 	if err := validateSafeguardsConfig(Safeguards{TranscriptCharBudget: -1}, nodeIDs, nodeIDByName); err == nil {
 		t.Fatal("negative transcriptCharBudget should fail")
+	}
+}
+
+func TestSafeguardPolicyValidation(t *testing.T) {
+	var cfg Config
+	cfg.applyDefaults()
+	if cfg.Gateway.Safeguards.Mode != SafeguardsModePassthrough {
+		t.Fatal("native review must be preserved by default")
+	}
+	cfg.Gateway.Safeguards.AllowedGatewayKeys = []string{"gk_0000000001"}
+	if err := Validate(&cfg); err == nil || !strings.Contains(err.Error(), "allowedGatewayKeys") {
+		t.Fatalf("unexpected key validation: %v", err)
+	}
+	if err := validateSafeguardsConfig(Safeguards{RequestsPerMinute: -1}, nil, nil); err == nil {
+		t.Fatal("negative quota accepted")
 	}
 }

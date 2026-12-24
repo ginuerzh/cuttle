@@ -10,6 +10,15 @@
 # reload will treat the new name as a new identity.
 gateway:
   listen: ":8787"
+  # Native Anthropic routes preserve server review by default. A route
+  # can override this with safeguardsMode. Use existing IDs below.
+  # safeguards:
+  #   mode: passthrough
+  #   classifierNode: n_0000000002
+  #   allowedGatewayKeys: [gk_5x2m4q7a9k]
+  #   requestsPerMinute: 30
+  #   dailyTokenBudget: 200000
+  #   timeout: 30s
   # Data-plane access keys. Empty or absent keeps the gateway open.
   # keys:
   #   - id: gk_5x2m4q7a9k

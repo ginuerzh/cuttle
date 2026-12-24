@@ -140,7 +140,9 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 	if isRequest && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
 		r.extractToolAuditRequest(meta, original, convID)
 	}
-	if isRequest && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil && !isCountTokensURI(meta.URI) {
+	review := inbound == "anthropic" && !isCountTokensURI(meta.URI) && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil
+	if isRequest && review {
+		r.opts.SafeguardsStore.Take(meta.SID)
 		if rc, ok := safeguards.Extract(original, r.opts.SafeguardsLimits); ok {
 			r.opts.SafeguardsStore.Put(meta.SID, rc)
 		}
@@ -191,6 +193,9 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		}
 	}
 	if err != nil {
+		if review {
+			r.opts.SafeguardsStore.Take(meta.SID)
+		}
 		r.captureRewrite(meta, original, nil, res, attempt)
 		stage := rewriteStage(meta.Direction, meta.SSEPhase)
 		if r.opts.Sink != nil {
@@ -219,25 +224,8 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			res.Data = shaped
 		}
 	}
-	if strings.EqualFold(meta.Direction, "response") && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil && !isCountTokensURI(meta.URI) {
-		if meta.SSEPhase == "" {
-			if rc := r.opts.SafeguardsStore.Take(meta.SID); rc != nil {
-				verdict := r.opts.SafeguardsClassifier.Evaluate(ctx, rc)
-				if injected, ok := safeguards.InjectNonStreaming(res.Data, verdict); ok {
-					res.Data = injected
-				}
-			}
-		} else if safeguards.IsMessageDelta(res.Data) {
-			if rc := r.opts.SafeguardsStore.Take(meta.SID); rc != nil {
-				verdict := r.opts.SafeguardsClassifier.Evaluate(ctx, rc)
-				if injected, ok := safeguards.InjectMessageDelta(res.Data, verdict); ok {
-					res.Data = injected
-				}
-			}
-		} else if strings.EqualFold(meta.SSEPhase, "end") {
-			// Ensure contexts are released even if the stream ended without message_delta.
-			_ = r.opts.SafeguardsStore.Take(meta.SID)
-		}
+	if review && strings.EqualFold(meta.Direction, "response") {
+		res.Data = r.opts.SafeguardsStore.Review(ctx, meta.SID, meta.SSEPhase, res.Data, r.opts.SafeguardsClassifier)
 	}
 	if strings.EqualFold(meta.Direction, "request") && r.opts.MaxOutputTokens > 0 && !isCountTokensURI(meta.URI) {
 		clamped, err := clampMaxTokens(res.Data, r.opts.Protocol, r.opts.MaxOutputTokens)

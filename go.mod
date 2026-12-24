@@ -3,9 +3,9 @@ module github.com/ginuerzh/cuttle
 go 1.26.4
 
 require (
-	github.com/ginuerzh/llm-api-converter v0.8.2
+	github.com/ginuerzh/llm-api-converter v0.8.3
 	github.com/go-gost/core v0.6.1
-	github.com/go-gost/x v0.32.0
+	github.com/go-gost/x v0.34.6
 	github.com/gorilla/websocket v1.5.3
 	golang.org/x/crypto v0.55.0
 	golang.org/x/net v0.58.0
@@ -21,7 +21,7 @@ require (
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.7.0 // indirect
-	github.com/go-gost/gosocks5 v0.5.0 // indirect
+	github.com/go-gost/gosocks5 v0.5.1 // indirect
 	github.com/go-gost/plugin v0.8.1 // indirect
 	github.com/go-gost/quic-dissector v0.1.0 // indirect
 	github.com/go-gost/tls-dissector v0.3.1 // indirect
@@ -41,6 +41,7 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/patrickmn/go-cache v2.1.0+incompatible // indirect
 	github.com/pelletier/go-toml/v2 v2.4.2 // indirect
+	github.com/pion/transport/v5 v5.0.0 // indirect
 	github.com/pires/go-proxyproto v0.8.1 // indirect
 	github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c // indirect
 	github.com/prometheus/client_golang v1.21.1 // indirect
