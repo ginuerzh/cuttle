@@ -43,15 +43,13 @@ type Entry struct {
 // ReviewContext is the trimmed snapshot extracted from an inbound request
 // carrying a safeguards field.
 type ReviewContext struct {
-	Transcript        []Entry           `json:"transcript,omitempty"`
-	PendingToolUses   []json.RawMessage `json:"pending_tool_uses,omitempty"`
-	ClassifierContext map[string]any    `json:"classifier_context,omitempty"`
+	Transcript        []Entry   `json:"transcript,omitempty"`
+	PendingToolUses   []ToolUse `json:"pending_tool_uses,omitempty"`
+	stream            collector
+	ClassifierContext map[string]any `json:"classifier_context,omitempty"`
 }
 
-// Extract reads the inbound Anthropic /v1/messages body and builds a trimmed
-// ReviewContext when the top-level safeguards field is present. It drops
-// system prompts and thinking blocks, never truncates pending tool_use blocks,
-// and keeps the first user message plus the most recent turns within budget.
+// Extract keeps history separate from the calls in the next response.
 func Extract(body []byte, limits Limits) (*ReviewContext, bool) {
 	if len(body) == 0 {
 		return nil, false
@@ -69,24 +67,42 @@ func Extract(body []byte, limits Limits) (*ReviewContext, bool) {
 	lim := limits.WithDefaults()
 	rc := &ReviewContext{}
 
-	var sg struct {
+	type check struct {
+		Type              string         `json:"type"`
 		ClassifierContext map[string]any `json:"classifier_context"`
 	}
-	if err := json.Unmarshal(root.Safeguards, &sg); err == nil && len(sg.ClassifierContext) > 0 {
-		rc.ClassifierContext = sg.ClassifierContext
+	var checks []check
+	if err := json.Unmarshal(root.Safeguards, &checks); err != nil {
+		// Older Cuttle clients supplied a single object.
+		var legacy check
+		if json.Unmarshal(root.Safeguards, &legacy) != nil {
+			return nil, false
+		}
+		if legacy.Type == "" && legacy.ClassifierContext != nil {
+			legacy.Type = TypeDangerousToolUse
+		}
+		checks = []check{legacy}
 	}
-
+	found := false
+	for _, c := range checks {
+		if c.Type == TypeDangerousToolUse {
+			if found {
+				return nil, false
+			}
+			found = true
+			rc.ClassifierContext = c.ClassifierContext
+		}
+	}
+	if !found {
+		return nil, false
+	}
 	var entries []Entry
-	for i, msg := range root.Messages {
+	for _, msg := range root.Messages {
 		role := strings.ToLower(strings.TrimSpace(msg.Role))
 		if role == "system" || role == "" {
 			continue
 		}
-		isLastAssistant := i == len(root.Messages)-1 && role == "assistant"
-		text, toolUses := compactContent(msg.Content, lim, isLastAssistant)
-		if len(toolUses) > 0 {
-			rc.PendingToolUses = append(rc.PendingToolUses, toolUses...)
-		}
+		text := compactContent(msg.Content, lim)
 		if text != "" {
 			entries = append(entries, Entry{Role: role, Text: text})
 		}
@@ -96,20 +112,20 @@ func Extract(body []byte, limits Limits) (*ReviewContext, bool) {
 	return rc, true
 }
 
-func compactContent(raw json.RawMessage, lim Limits, collectPendingToolUse bool) (string, []json.RawMessage) {
+func compactContent(raw json.RawMessage, lim Limits) string {
 	if len(raw) == 0 {
-		return "", nil
+		return ""
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
-		return truncateEnd(strings.TrimSpace(s), lim.EntryCharLimit), nil
+		return truncateEnd(strings.TrimSpace(s), lim.EntryCharLimit)
 	}
 	var blocks []json.RawMessage
 	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return "", nil
+		return ""
 	}
 	var parts []string
-	var pending []json.RawMessage
+
 	for _, blk := range blocks {
 		var meta struct {
 			Type    string          `json:"type"`
@@ -124,12 +140,7 @@ func compactContent(raw json.RawMessage, lim Limits, collectPendingToolUse bool)
 			// Drop reasoning blocks so the classifier reviews visible intent and actions.
 			continue
 		case "tool_use":
-			if collectPendingToolUse {
-				// Never clip pending tool_use payloads.
-				pending = append(pending, append(json.RawMessage(nil), blk...))
-			} else {
-				parts = append(parts, truncateEnd(string(blk), lim.EntryCharLimit))
-			}
+			parts = append(parts, truncateEnd(string(blk), lim.EntryCharLimit))
 		case "tool_result":
 			parts = append(parts, "[tool_result] "+truncateEnd(strings.TrimSpace(string(meta.Content)), lim.ToolResultCharLimit))
 		case "text":
@@ -138,7 +149,7 @@ func compactContent(raw json.RawMessage, lim Limits, collectPendingToolUse bool)
 			}
 		}
 	}
-	return strings.Join(parts, "\n"), pending
+	return strings.Join(parts, "\n")
 }
 
 func trimTranscript(entries []Entry, budget int) []Entry {

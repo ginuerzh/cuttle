@@ -23,14 +23,15 @@ import (
 	xrouting "github.com/go-gost/x/routing"
 	xs "github.com/go-gost/x/selector"
 
+	"github.com/ginuerzh/llm-api-converter/convert"
 	"github.com/ginuerzh/llm-api-converter/engine"
 
 	"github.com/ginuerzh/cuttle/internal/agent"
 	"github.com/ginuerzh/cuttle/internal/capture"
 	gwconfig "github.com/ginuerzh/cuttle/internal/config"
 	"github.com/ginuerzh/cuttle/internal/provider"
-	"github.com/ginuerzh/cuttle/internal/safeguards"
 	gwrewriter "github.com/ginuerzh/cuttle/internal/rewriter"
+	"github.com/ginuerzh/cuttle/internal/safeguards"
 	"github.com/ginuerzh/cuttle/internal/stats"
 	"github.com/ginuerzh/cuttle/internal/version"
 
@@ -512,11 +513,14 @@ func buildVariantHop(r gwconfig.Route, build string, inbound provider.API, plans
 		// unregistered and replaced by the next node's engine, so every node
 		// of the route would run the last node's target model.
 		name := buildRewriterName(build, r.ID, variant, np.node.ID)
-		if err := registerRewriter(name, np.provider, np.node, target, r.ID, conversationTitle, toolAudit, sg, facts, captureMgr, log); err != nil {
+		// Only native Anthropic endpoints can receive the beta/body pair.
+		nodeSG := sg
+		nodeSG.strip = sg.strip || target.api != provider.Anthropic
+		if err := registerRewriter(name, np.provider, np.node, target, r.ID, conversationTitle, toolAudit, nodeSG, facts, captureMgr, log); err != nil {
 			return nil, err
 		}
 		*names = append(*names, name)
-		ns, err := buildNodes(np.provider, np.node, np.keys, r, target, name, sg.strip)
+		ns, err := buildNodes(np.provider, np.node, np.keys, r, target, name, nodeSG.strip)
 		if err != nil {
 			return nil, fmt.Errorf("node %q: %w", np.node.Name, err)
 		}
@@ -845,16 +849,16 @@ func registerRewriter(name string, p gwconfig.Provider, n gwconfig.Node, target 
 		// The catalog's Responses-only declaration means the Chat or Anthropic
 		// endpoint is a shim that rejects stop sequences; drop them instead of
 		// failing the whole request upstream.
-		DropStopSequences: target.responsesOnly,
+		DropStopSequences:    target.responsesOnly,
 		StripSafeguards:      sg.strip,
 		SafeguardsClassifier: sg.classifier,
 		SafeguardsLimits:     sg.limits,
 		SafeguardsStore:      sg.store,
-		ConversationTitle: conversationTitle,
-		ToolAudit:         toolAudit,
-		Sink:              facts,
-		Capture:           captureMgr,
-		Logger:            log,
+		ConversationTitle:    conversationTitle,
+		ToolAudit:            toolAudit,
+		Sink:                 facts,
+		Capture:              captureMgr,
+		Logger:               log,
 	})); err != nil {
 		return fmt.Errorf("register rewriter %s: %w", name, err)
 	}
@@ -865,7 +869,9 @@ func newNodeEngine(target upstreamTarget) *engine.Engine {
 	targetModel := target.targetModel
 	engineProto := engineProtocol(target.api)
 	return engine.New(engine.Options{
-		Model:     targetModel,
+		Model: targetModel,
+		// v0.8.2 only installs the resolver protocol if the model name changes.
+		ModelMap:  convert.ModelMap{{SourcePrefix: strings.ToLower(targetModel), TargetModel: targetModel, Protocol: engineProto}},
 		MaxTokens: 8192,
 		Cache:     "memory",
 		ResolveModel: func(string, string) (string, string, string) {
@@ -887,25 +893,39 @@ func buildSafeguardsClassifier(cfg *gwconfig.Config, catalog catalogInfo) (safeg
 	if !ok {
 		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: unknown provider %q", n.Name, n.Provider)
 	}
-	provider := *p
-	if strings.TrimSpace(provider.UserAgent) == "" {
-		provider.UserAgent = cfg.Gateway.UserAgent
+	if !n.EnabledValue() || !p.EnabledValue() {
+		return nil, safeguards.Limits{}, fmt.Errorf("classifier node or provider disabled: %q", ref)
 	}
-	targets, err := compileNodeTargets(provider, *n, catalog)
+	upstream := *p
+	if strings.TrimSpace(upstream.UserAgent) == "" {
+		upstream.UserAgent = cfg.Gateway.UserAgent
+	}
+	targets, err := compileNodeTargets(upstream, *n, catalog)
 	if err != nil {
 		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: %w", n.Name, err)
 	}
-	keys, err := resolveNodeKeys(provider, *n)
+	keys, err := resolveNodeKeys(upstream, *n)
 	if err != nil {
 		return nil, safeguards.Limits{}, fmt.Errorf("classifier node %q: %w", n.Name, err)
 	}
 	target := targets.defaultTarget
+	if target.api != provider.Anthropic && target.api != provider.Chat {
+		return nil, safeguards.Limits{}, fmt.Errorf("unsupported classifier protocol %q", target.api)
+	}
 	key := ""
 	if len(keys) > 0 {
 		key = keys[0].Key
 	}
-	endpoint := safeguardsEndpoint(target.baseURL, string(target.api))
-	headers := make(map[string]string, len(target.auth.Extra)+len(provider.Headers)+2)
+	u, err := url.Parse(target.baseURL)
+	if err != nil {
+		return nil, safeguards.Limits{}, err
+	}
+	u.Path = canonicalPath(strings.TrimRight(u.Path, "/"), target.api, target.targetModel)
+	endpoint := u.String()
+	headers := make(map[string]string, len(target.auth.Extra)+len(upstream.Headers)+2)
+	if target.api == provider.Anthropic {
+		headers["Anthropic-Version"] = provider.AnthropicVersion
+	}
 	if key != "" {
 		if target.auth.Header != "" {
 			headers[target.auth.Header] = target.auth.Prefix + key
@@ -916,16 +936,16 @@ func buildSafeguardsClassifier(cfg *gwconfig.Config, catalog catalogInfo) (safeg
 			}
 		}
 	}
-	ua := strings.TrimSpace(provider.UserAgent)
+	ua := strings.TrimSpace(upstream.UserAgent)
 	if ua == "" {
 		ua = "cuttle/" + version.Current().Version
 	}
 	headers["User-Agent"] = ua
-	for k, v := range provider.Headers {
+	for k, v := range upstream.Headers {
 		headers[http.CanonicalHeaderKey(k)] = v
 	}
 	for k, v := range target.auth.Extra {
-		headers[k] = v
+		headers[http.CanonicalHeaderKey(k)] = v
 	}
 	lim := safeguards.Limits{
 		TranscriptCharBudget: cfg.Gateway.Safeguards.TranscriptCharBudget,
@@ -939,19 +959,5 @@ func buildSafeguardsClassifier(cfg *gwconfig.Config, catalog catalogInfo) (safeg
 		Timeout:  time.Duration(cfg.Gateway.Safeguards.Timeout),
 		Headers:  headers,
 	})
-	return clf, lim, nil
-}
-
-func safeguardsEndpoint(baseURL, api string) string {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if strings.EqualFold(api, "anthropic") {
-		if strings.HasSuffix(base, "/v1") {
-			return base + "/messages"
-		}
-		return base + "/v1/messages"
-	}
-	if strings.HasSuffix(base, "/v1") {
-		return base + "/chat/completions"
-	}
-	return base + "/v1/chat/completions"
+	return newReviewPolicy(clf, cfg.Gateway.Safeguards), lim, nil
 }

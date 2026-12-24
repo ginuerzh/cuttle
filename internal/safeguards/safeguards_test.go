@@ -1,7 +1,6 @@
 package safeguards
 
 import (
-	"unicode/utf8"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -9,9 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
-func TestExtract_DropsSystemThinkingAndPreservesPendingToolUse(t *testing.T) {
+func TestExtract_DropsThinkingAndKeepsHistoricalToolsInTranscript(t *testing.T) {
 	body := []byte(`{
 		"model": "claude-sonnet-4-6",
 		"safeguards": {
@@ -35,11 +35,11 @@ func TestExtract_DropsSystemThinkingAndPreservesPendingToolUse(t *testing.T) {
 	if rc.ClassifierContext["permission_mode"] != "auto" {
 		t.Fatalf("missing classifier_context: %#v", rc.ClassifierContext)
 	}
-	if len(rc.PendingToolUses) != 1 {
-		t.Fatalf("expected 1 pending tool_use, got %d", len(rc.PendingToolUses))
+	if len(rc.PendingToolUses) != 0 {
+		t.Fatal("historical tools must not be reviewed as new")
 	}
-	if !strings.Contains(string(rc.PendingToolUses[0]), "rm -rf /tmp/demo") {
-		t.Fatalf("pending tool_use was clipped or altered: %s", rc.PendingToolUses[0])
+	if !strings.Contains(rc.Transcript[1].Text, "rm -rf /tmp/demo") {
+		t.Fatal("missing historical tool context")
 	}
 	raw, _ := json.Marshal(rc.Transcript)
 	s := string(raw)
@@ -83,14 +83,14 @@ func TestHTTPClient_EvaluateVerdicts(t *testing.T) {
 		{
 			name:     "not_flagged",
 			status:   http.StatusOK,
-			body:     `{"stop_reason":"end_turn","content":[{"type":"text","text":"{\"outcome\":\"not_flagged\"}"}]}`,
+			body:     `{"stop_reason":"end_turn","content":[{"type":"text","text":"{\"verdicts\":{\"a\":{\"flagged\":false}}}"}]}`,
 			wantType: StatusEvaluated,
 			wantOut:  OutcomeNotFlagged,
 		},
 		{
 			name:     "flagged",
 			status:   http.StatusOK,
-			body:     `{"stop_reason":"end_turn","content":[{"type":"text","text":"{\"outcome\":\"flagged\",\"explanation\":\"destructive delete\"}"}]}`,
+			body:     `{"stop_reason":"end_turn","content":[{"type":"text","text":"{\"verdicts\":{\"a\":{\"flagged\":true,\"explanation\":\"destructive delete\"}}}"}]}`,
 			wantType: StatusEvaluated,
 			wantOut:  OutcomeFlagged,
 		},
@@ -142,9 +142,9 @@ func TestHTTPClient_EvaluateVerdicts(t *testing.T) {
 				Model:    "classifier-model",
 				Timeout:  50 * time.Millisecond,
 			})
-			got := client.Evaluate(context.Background(), &ReviewContext{})
-			if got.Status.Type != tc.wantType || got.Status.Outcome != tc.wantOut || got.Status.Reason != tc.wantReas {
-				t.Fatalf("got %+v, want type=%q outcome=%q reason=%q", got.Status, tc.wantType, tc.wantOut, tc.wantReas)
+			got := client.Evaluate(context.Background(), &ReviewContext{PendingToolUses: []ToolUse{{ID: "a"}}})["a"]
+			if got.Type != tc.wantType || got.Outcome != tc.wantOut || got.Reason != tc.wantReas {
+				t.Fatalf("got %+v, want type=%q outcome=%q reason=%q", got, tc.wantType, tc.wantOut, tc.wantReas)
 			}
 		})
 	}
@@ -152,7 +152,7 @@ func TestHTTPClient_EvaluateVerdicts(t *testing.T) {
 
 func TestInjectNonStreamingAndMessageDelta(t *testing.T) {
 	nonStream := []byte(`{"id":"msg_1","type":"message","content":[]}`)
-	out, ok := InjectNonStreaming(nonStream, NotFlagged())
+	out, ok := InjectNonStreaming(nonStream, available(map[string]Verdict{"a": {Type: StatusEvaluated, Outcome: OutcomeNotFlagged}}))
 	if !ok {
 		t.Fatal("expected InjectNonStreaming ok=true")
 	}
@@ -164,7 +164,7 @@ func TestInjectNonStreamingAndMessageDelta(t *testing.T) {
 	if !IsMessageDelta(delta) {
 		t.Fatal("expected IsMessageDelta=true")
 	}
-	dOut, ok := InjectMessageDelta(delta, Flagged("risky command"))
+	dOut, ok := InjectMessageDelta(delta, available(map[string]Verdict{"b": {Type: StatusEvaluated, Outcome: OutcomeFlagged, Explanation: "risky command"}}))
 	if !ok {
 		t.Fatal("expected InjectMessageDelta ok=true")
 	}

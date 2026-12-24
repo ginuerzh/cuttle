@@ -63,6 +63,9 @@ const (
 // Safeguards holds default policy and classifier parameters for auto mode
 // dangerous-tool-use reviews.
 type Safeguards struct {
+	DailyTokenBudget     int      `yaml:"dailyTokenBudget,omitempty" json:"dailyTokenBudget,omitempty"`
+	AllowedGatewayKeys   []string `yaml:"allowedGatewayKeys,omitempty" json:"allowedGatewayKeys,omitempty"`
+	RequestsPerMinute    int      `yaml:"requestsPerMinute,omitempty" json:"requestsPerMinute,omitempty"`
 	Mode                 string   `yaml:"mode,omitempty" json:"mode,omitempty"`
 	ClassifierNode       string   `yaml:"classifierNode,omitempty" json:"classifierNode,omitempty"`
 	Timeout              Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
@@ -72,7 +75,7 @@ type Safeguards struct {
 }
 
 // EffectiveSafeguardsMode returns the route's safeguards mode, falling back to
-// the gateway default (and finally SafeguardsModeStrip).
+// the gateway default (and finally SafeguardsModePassthrough).
 func (g Gateway) EffectiveSafeguardsMode(routeOverride string) string {
 	if m := strings.ToLower(strings.TrimSpace(routeOverride)); m != "" {
 		return m
@@ -80,7 +83,7 @@ func (g Gateway) EffectiveSafeguardsMode(routeOverride string) string {
 	if m := strings.ToLower(strings.TrimSpace(g.Safeguards.Mode)); m != "" {
 		return m
 	}
-	return SafeguardsModeStrip
+	return SafeguardsModePassthrough
 }
 
 // GatewayKey is one named data-plane access credential. Enabled defaults to
@@ -346,12 +349,12 @@ type TLS struct {
 // response is retried. The id is the stable handle; the name is a display
 // label.
 type Route struct {
-	ID          string   `yaml:"id" json:"id"`
-	Name        string   `yaml:"name" json:"name"`
-	Nodes       []string `yaml:"nodes" json:"nodes"`
-	Strategy    string   `yaml:"strategy,omitempty" json:"strategy,omitempty"`
-	MaxFails    int      `yaml:"maxFails,omitempty" json:"maxFails,omitempty"`
-	FailTimeout Duration `yaml:"failTimeout,omitempty" json:"failTimeout,omitempty"`
+	ID             string   `yaml:"id" json:"id"`
+	Name           string   `yaml:"name" json:"name"`
+	Nodes          []string `yaml:"nodes" json:"nodes"`
+	Strategy       string   `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+	MaxFails       int      `yaml:"maxFails,omitempty" json:"maxFails,omitempty"`
+	FailTimeout    Duration `yaml:"failTimeout,omitempty" json:"failTimeout,omitempty"`
 	Retries        int      `yaml:"retries,omitempty" json:"retries,omitempty"`
 	RetryCodes     string   `yaml:"retryCodes,omitempty" json:"retryCodes,omitempty"`
 	SafeguardsMode string   `yaml:"safeguardsMode,omitempty" json:"safeguardsMode,omitempty"`
@@ -657,7 +660,10 @@ func (c *Config) applyDefaults() {
 	}
 	c.Gateway.Safeguards.Mode = strings.ToLower(strings.TrimSpace(c.Gateway.Safeguards.Mode))
 	if c.Gateway.Safeguards.Mode == "" {
-		c.Gateway.Safeguards.Mode = SafeguardsModeStrip
+		c.Gateway.Safeguards.Mode = SafeguardsModePassthrough
+	}
+	for i, id := range c.Gateway.Safeguards.AllowedGatewayKeys {
+		c.Gateway.Safeguards.AllowedGatewayKeys[i] = strings.TrimSpace(id)
 	}
 	c.Gateway.Safeguards.ClassifierNode = strings.TrimSpace(c.Gateway.Safeguards.ClassifierNode)
 	if c.Gateway.Safeguards.Timeout == 0 {
@@ -1329,6 +1335,11 @@ func Validate(c *Config) error {
 		}
 	}
 
+	for _, id := range c.Gateway.Safeguards.AllowedGatewayKeys {
+		if _, ok := c.GatewayKey(id); !ok || id == "" {
+			return fmt.Errorf("gateway.safeguards.allowedGatewayKeys: unknown gateway key %q", id)
+		}
+	}
 	if err := validateSafeguardsConfig(c.Gateway.Safeguards, nodeIDs, nodeIDByName); err != nil {
 		return err
 	}
@@ -1763,9 +1774,16 @@ func validateSafeguardsConfig(s Safeguards, nodeIDs map[string]bool, nodeIDByNam
 	if mode != "" && !isValidSafeguardsMode(mode) {
 		return fmt.Errorf("gateway.safeguards.mode must be strip, passthrough or classifier")
 	}
+	if s.DailyTokenBudget < 0 {
+		return fmt.Errorf("gateway.safeguards.dailyTokenBudget must be >= 0")
+	}
+	if s.RequestsPerMinute < 0 {
+		return fmt.Errorf("gateway.safeguards.requestsPerMinute must be >= 0")
+	}
 	if s.Timeout < 0 {
 		return fmt.Errorf("gateway.safeguards.timeout must be >= 0")
 	}
+
 	if s.TranscriptCharBudget < 0 {
 		return fmt.Errorf("gateway.safeguards.transcriptCharBudget must be >= 0")
 	}

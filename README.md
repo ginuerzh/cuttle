@@ -97,6 +97,10 @@ Point your AI tools (Claude Code, Codex, OpenCode, Cursor, ChatBox, or any SDK) 
 
 ---
 
+## Claude Code auto mode
+
+For native Anthropic routes the default now preserves the safeguards request and beta header. Existing explicit `strip` settings still remove both. Check saved YAML before upgrading. For the supported Claude path, use an eligible Claude model and verify `Auto mode server` in `/status` before and after a tool call. See [review modes and classifier data handling](docs/reference.md#claude-code-tool-review).
+
 ## Environment Variables & Security Tips
 
 All environment variables are optional. Listen addresses and the initial password apply only on **first-run config generation**; once created, the config file and console are authoritative.

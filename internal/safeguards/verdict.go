@@ -1,98 +1,50 @@
-// Package safeguards implements LiteLLM-compatible external classifier
-// evaluation for Claude Code auto mode dangerous-tool-use reviews.
+// Package safeguards reviews the tool calls emitted in an Anthropic message.
 package safeguards
 
 import "encoding/json"
 
-// TypeDangerousToolUse is the safeguard check identifier returned to Claude Code.
-const TypeDangerousToolUse = "dangerous_tool_use"
-
-// Status types reported in safeguard_results.
 const (
-	StatusEvaluated   = "evaluated"
-	StatusUnavailable = "unavailable"
-	StatusUnsupported = "unsupported"
+	TypeDangerousToolUse = "dangerous_tool_use"
+	StatusAvailable      = "available"
+	StatusEvaluated      = "evaluated"
+	StatusUnavailable    = "unavailable"
+	StatusUnsupported    = "unsupported"
+	OutcomeNotFlagged    = "not_flagged"
+	OutcomeFlagged       = "flagged"
+	ReasonTimeout        = "timeout"
+	ReasonInputTooLong   = "input_too_long"
+	ReasonRefused        = "refused"
+	ReasonTruncated      = "truncated"
+	ReasonError          = "error"
 )
 
-// Evaluation outcomes for StatusEvaluated.
-const (
-	OutcomeNotFlagged = "not_flagged"
-	OutcomeFlagged    = "flagged"
-)
-
-// Failure reasons for StatusUnavailable.
-const (
-	ReasonTimeout      = "timeout"
-	ReasonInputTooLong = "input_too_long"
-	ReasonRefused      = "refused"
-	ReasonTruncated    = "truncated"
-	ReasonError        = "error"
-)
-
-// Result is one element of the safeguard_results array returned in an
-// Anthropic Messages response or final message_delta SSE event.
 type Result struct {
 	Type   string `json:"type"`
 	Status Status `json:"status"`
 }
 
-// Status carries the outcome or failure details for a safeguard check.
 type Status struct {
+	Type     string             `json:"type"`
+	ToolUses map[string]Verdict `json:"tool_uses"`
+}
+
+type Verdict struct {
 	Type        string `json:"type"`
 	Outcome     string `json:"outcome,omitempty"`
 	Explanation string `json:"explanation,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 }
 
-// NotFlagged returns an evaluated result allowing the tool call.
-func NotFlagged() Result {
-	return Result{
-		Type: TypeDangerousToolUse,
-		Status: Status{
-			Type:    StatusEvaluated,
-			Outcome: OutcomeNotFlagged,
-		},
-	}
+func available(uses map[string]Verdict) Result {
+	return Result{TypeDangerousToolUse, Status{StatusAvailable, uses}}
+}
+func Unavailable(reason string) Verdict {
+	return Verdict{Type: StatusUnavailable, Reason: reason}
 }
 
-// Flagged returns an evaluated result flagging the tool call as dangerous.
-func Flagged(explanation string) Result {
-	return Result{
-		Type: TypeDangerousToolUse,
-		Status: Status{
-			Type:        StatusEvaluated,
-			Outcome:     OutcomeFlagged,
-			Explanation: explanation,
-		},
-	}
-}
-
-// Unavailable returns a fail-closed unavailable result with the given reason.
-// Callers must never substitute NotFlagged on classifier errors or timeouts.
-func Unavailable(reason string) Result {
-	if reason == "" {
-		reason = ReasonError
-	}
-	return Result{
-		Type: TypeDangerousToolUse,
-		Status: Status{
-			Type:   StatusUnavailable,
-			Reason: reason,
-		},
-	}
-}
-
-// Unsupported returns an unsupported result when no classifier is configured.
-func Unsupported() Result {
-	return Result{
-		Type: TypeDangerousToolUse,
-		Status: Status{
-			Type: StatusUnsupported,
-		},
-	}
-}
-
-// MarshalResults encodes a single Result as a one-element safeguard_results JSON array.
 func MarshalResults(res Result) (json.RawMessage, error) {
+	if res.Status.Type == StatusUnsupported {
+		return json.Marshal([]map[string]any{{"type": TypeDangerousToolUse, "status": map[string]string{"type": StatusUnsupported}}})
+	}
 	return json.Marshal([]Result{res})
 }
