@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -274,6 +275,10 @@ func (f *Facts) ToolCollector(sid string, attempt int) *toolaudit.Collector {
 		return nil
 	}
 	if fact.collector == nil || attempt > fact.attempt {
+		if fact.collector != nil {
+			// A discarded finish must not satisfy the new attempt's tail.
+			fact.FinishReason, fact.SawDone = "", false
+		}
 		fact.collector = &toolaudit.Collector{}
 		fact.attempt = max(0, attempt)
 		fact.Updated = time.Now()
@@ -474,8 +479,35 @@ func (f *Facts) Take(sid string) (Fact, bool) {
 		fact.collector = nil
 		evidence.ToolsFingerprint = fact.ToolsFingerprint
 		fact.AuditEvidence = &evidence
-		// Prioritize the current response when replayed history fills the row cap.
-		fact.ToolCalls = append(calls, fact.ToolCalls...)
+		fact.mergeResponseCalls(calls)
 	}
 	return fact, ok
+}
+
+// A request predates its response. A result in that request cannot belong
+// to a new proposal, even if a provider reuses an ID. Preserve history and
+// mark the collision instead of manufacturing a successful round trip.
+func (fact *Fact) mergeResponseCalls(calls []toolaudit.Call) {
+	if len(calls) == 0 {
+		return
+	}
+	if len(fact.ToolCalls)+len(fact.ToolResults) > 0 {
+		// Bound the lookup by response size, independently of history length.
+		fresh := make(map[string]bool, len(calls))
+		for _, c := range calls {
+			fresh[c.CallID] = true
+		}
+		for _, c := range fact.ToolCalls {
+			delete(fresh, c.CallID)
+		}
+		for _, r := range fact.ToolResults {
+			delete(fresh, r.CallID)
+		}
+		if len(fresh) != len(calls) {
+			fact.AuditEvidence.Gap("tool_identity_conflict")
+			calls = slices.DeleteFunc(calls, func(c toolaudit.Call) bool { return !fresh[c.CallID] })
+		}
+	}
+	// Prioritize the current response when replayed history fills the row cap.
+	fact.ToolCalls = append(calls, fact.ToolCalls...)
 }

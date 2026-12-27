@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestStreamAuditCancelledWithSibling(t *testing.T) {
 		t.Fatalf("get: %v %+v", err, row)
 	}
 	a, err := s.ToolAuditConversation(context.Background(), row.ConversationID, 10)
-	if err != nil || a.Completeness.Verdict != "gapped" || !hasGapKind(*a, "tool_stream_incomplete") || len(a.Calls) != 1 || a.Calls[0].CallID != "ok" {
+	if err != nil || a.Completeness.Verdict != "gapped" || !hasGapKind(*a, "tool_stream_incomplete") || !hasGapKind(*a, "tool_stream_interrupted") || len(a.Calls) != 1 || a.Calls[0].CallID != "ok" {
 		t.Fatalf("audit=%+v err=%v", a, err)
 	}
 }
@@ -151,5 +152,34 @@ func TestStreamAuditMigration(t *testing.T) {
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStreamAuditReusedIDDoesNotClaimPriorResult(t *testing.T) {
+	for _, history := range []bool{false, true} {
+		f := NewFacts()
+		f.AddToolAuditState("s", "ok")
+		prior := toolaudit.Facts{Results: []toolaudit.Result{{CallID: "shared", Result: "previous result"}}}
+		if history {
+			prior.Calls = []toolaudit.Call{{CallID: "shared", ToolName: "previous", Arguments: "{}"}}
+		}
+		f.AddToolAudit("s", prior)
+		f.ToolCollector("s", 0).Observe("openai-chat", "end", []byte(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"shared","function":{"name":"new","arguments":"{}"}},{"index":1,"id":"other","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`), toolaudit.CacheUsage{})
+		fact, _ := f.Take("s")
+		rows := toolCallRows(buildToolCallRows(Request{ID: "s"}, fact))
+		if len(rows) != 2 || rows[0].CallID != "other" || rows[0].ResultRequestID != "" || rows[1].Source != "request" || rows[1].CallID != "shared" || rows[1].Result != "previous result" || !slices.Contains(fact.AuditEvidence.Gaps, "tool_identity_conflict") {
+			t.Fatalf("history=%v rows=%+v evidence=%+v", history, rows, fact.AuditEvidence)
+		}
+	}
+}
+
+func TestStreamAuditRetryClearsDiscardedFinish(t *testing.T) {
+	facts := NewFacts()
+	facts.ToolCollector("s", 0).Observe("anthropic", "", []byte(`{"content":[{"type":"tool_use","name":"test","id":"old","input":{}}]}`), toolaudit.CacheUsage{})
+	facts.AddStreamState("s", "tool_calls", true)
+	facts.ToolCollector("s", 1) // No response before disconnection.
+	fact, _ := facts.Take("s")
+	if fact.FinishReason != "" || fact.SawDone || len(fact.ToolCalls) != 0 || fact.AuditEvidence.Coverage != "unknown" {
+		t.Fatalf("discarded attempt leaked: %+v", fact)
 	}
 }

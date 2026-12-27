@@ -274,6 +274,9 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 
 	built := buildToolCallRows(req, fact)
 	if fact.AuditEvidence != nil {
+		if req.Truncated || ctx.Err() != nil {
+			fact.AuditEvidence.Gap("tool_stream_interrupted")
+		}
 		req.AuditEvidence, _ = json.Marshal(fact.AuditEvidence)
 	}
 	// The forwarder records a disconnected stream with its original context.
