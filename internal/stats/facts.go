@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,10 @@ type Fact struct {
 	FirstResponseAt   time.Time
 	Updated           time.Time
 
+	collector        *toolaudit.Collector
+	attempt          int
+	ToolsFingerprint string
+	AuditEvidence    *toolaudit.Evidence
 	ToolCalls        []toolaudit.Call
 	ToolResults      []toolaudit.Result
 	ToolAuditState   string
@@ -256,6 +261,32 @@ func (f *Facts) IsConversationTitled(conversationID string) bool {
 	return ok
 }
 
+// ToolCollector binds state to the existing SID lifetime, including eviction
+// and Take on cancellation. Some SSE callbacks omit the attempt field (-1).
+// Replace the collector on retry, even if the retry fails before responding.
+func (f *Facts) ToolCollector(sid string, attempt int) *toolaudit.Collector {
+	if f == nil || sid == "" {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fact := f.m[sid]
+	if fact.collector != nil && attempt >= 0 && attempt < fact.attempt {
+		return nil
+	}
+	if fact.collector == nil || attempt > fact.attempt {
+		if fact.collector != nil {
+			// A discarded finish must not satisfy the new attempt's tail.
+			fact.FinishReason, fact.SawDone = "", false
+		}
+		fact.collector = &toolaudit.Collector{}
+		fact.attempt = max(0, attempt)
+		fact.Updated = time.Now()
+		f.m[sid] = fact
+	}
+	return fact.collector
+}
+
 // AddToolAudit merges extracted tool-call audit facts into sid's fact.
 func (f *Facts) AddToolAudit(sid string, af toolaudit.Facts) {
 	if f == nil || sid == "" {
@@ -292,6 +323,10 @@ func (f *Facts) AddToolAudit(sid string, af toolaudit.Facts) {
 			if fact.ToolResults[i].CallID == r.CallID {
 				if fact.ToolResults[i].Result == "" {
 					fact.ToolResults[i].Result = r.Result
+					fact.ToolResults[i].Fingerprint = r.Fingerprint
+				}
+				if fact.ToolResults[i].Status == "" || r.IsError {
+					fact.ToolResults[i].Status = r.Status
 				}
 				fact.ToolResults[i].IsError = fact.ToolResults[i].IsError || r.IsError
 				merged = true
@@ -301,6 +336,9 @@ func (f *Facts) AddToolAudit(sid string, af toolaudit.Facts) {
 		if !merged {
 			fact.ToolResults = append(fact.ToolResults, r)
 		}
+	}
+	if af.ToolsFingerprint != "" {
+		fact.ToolsFingerprint = af.ToolsFingerprint
 	}
 	if af.GenParams != "" {
 		fact.GenParams = af.GenParams
@@ -430,11 +468,46 @@ func (f *Facts) Take(sid string) (Fact, bool) {
 		return Fact{}, false
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 
 	fact, ok := f.m[sid]
 	if ok {
 		delete(f.m, sid)
 	}
+	f.mu.Unlock()
+	if fact.collector != nil {
+		calls, evidence := fact.collector.Finish()
+		fact.collector = nil
+		evidence.ToolsFingerprint = fact.ToolsFingerprint
+		fact.AuditEvidence = &evidence
+		fact.mergeResponseCalls(calls)
+	}
 	return fact, ok
+}
+
+// A request predates its response. A result in that request cannot belong
+// to a new proposal, even if a provider reuses an ID. Preserve history and
+// mark the collision instead of manufacturing a successful round trip.
+func (fact *Fact) mergeResponseCalls(calls []toolaudit.Call) {
+	if len(calls) == 0 {
+		return
+	}
+	if len(fact.ToolCalls)+len(fact.ToolResults) > 0 {
+		// Bound the lookup by response size, independently of history length.
+		fresh := make(map[string]bool, len(calls))
+		for _, c := range calls {
+			fresh[c.CallID] = true
+		}
+		for _, c := range fact.ToolCalls {
+			delete(fresh, c.CallID)
+		}
+		for _, r := range fact.ToolResults {
+			delete(fresh, r.CallID)
+		}
+		if len(fresh) != len(calls) {
+			fact.AuditEvidence.Gap("tool_identity_conflict")
+			calls = slices.DeleteFunc(calls, func(c toolaudit.Call) bool { return !fresh[c.CallID] })
+		}
+	}
+	// Prioritize the current response when replayed history fills the row cap.
+	fact.ToolCalls = append(calls, fact.ToolCalls...)
 }

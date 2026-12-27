@@ -272,23 +272,34 @@ func (r *Recorder) Record(ctx context.Context, b []byte, opts ...recorder.Record
 		cap = nil
 	}
 
+	built := buildToolCallRows(req, fact)
+	if fact.AuditEvidence != nil {
+		if req.Truncated || ctx.Err() != nil {
+			fact.AuditEvidence.Gap("tool_stream_interrupted")
+		}
+		req.AuditEvidence, _ = json.Marshal(fact.AuditEvidence)
+	}
+	// The forwarder records a disconnected stream with its original context.
+	// Give completed siblings and the gap a bounded chance to reach SQLite.
+	if ctx.Err() != nil && fact.AuditEvidence != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+	}
 	if err := r.store.Insert(ctx, req); err != nil {
 		r.log.Errorf("stats: insert %s: %v", req.ID, err)
 		return err
 	}
-	if r.facts != nil {
-		built := buildToolCallRows(req, fact)
-		if len(built) > 0 {
-			if err := r.store.PutToolCalls(ctx, toolCallRows(built)); err != nil {
-				r.log.Errorf("stats: tool calls %s: %v", req.ID, err)
-			} else if req.ConversationID != "" {
-				for _, b := range built {
-					if b.hasCall {
-						r.facts.MarkToolAuditCall(req.ConversationID, b.row.CallID)
-					}
-					if b.hasResult {
-						r.facts.MarkToolAuditResult(req.ConversationID, b.row.CallID)
-					}
+	if len(built) > 0 {
+		if err := r.store.PutToolCalls(ctx, toolCallRows(built)); err != nil {
+			r.log.Errorf("stats: tool calls %s: %v", req.ID, err)
+		} else if req.ConversationID != "" {
+			for _, b := range built {
+				if b.hasCall {
+					r.facts.MarkToolAuditCall(req.ConversationID, b.row.CallID)
+				}
+				if b.hasResult {
+					r.facts.MarkToolAuditResult(req.ConversationID, b.row.CallID)
 				}
 			}
 		}

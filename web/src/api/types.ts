@@ -793,6 +793,9 @@ export interface ToolCall {
   result?: string;
   resultTruncated?: boolean;
   resultRequestId?: string;
+  resultState?: 'pending' | 'missing' | 'reported';
+  resultStatus?: 'success' | 'error';
+  responseOrdinal?: number;
   isError?: boolean;
   pairing?: string;
   /** Call provenance: `response`, `request`, or absent on legacy rows. */

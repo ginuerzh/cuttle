@@ -64,6 +64,7 @@ type Request struct {
 	AgentID           string `json:"agentId,omitempty"`
 	ConversationTitle string `json:"conversationTitle,omitempty"`
 	// Audit extracts stay out of list JSON; the request detail surfaces them.
+	AuditEvidence    json.RawMessage  `json:"-"`
 	ToolAuditState   string           `json:"-"`
 	CacheWriteTokens int64            `json:"-"`
 	ReasoningTokens  int64            `json:"-"`
@@ -426,6 +427,7 @@ func (s *Store) migrate(fresh bool) error {
 		"content_counts":     "TEXT NOT NULL DEFAULT ''",
 		"system_sha256":      "TEXT NOT NULL DEFAULT ''",
 		"system_tokens":      "INTEGER NOT NULL DEFAULT 0",
+		"audit_evidence":     "TEXT",
 		"tool_audit_state":   "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
@@ -454,7 +456,11 @@ func (s *Store) migrate(fresh bool) error {
 		return err
 	}
 	if err := s.ensureColumns("request_tool_calls", map[string]string{
-		"source": "TEXT NOT NULL DEFAULT ''",
+		"response_ordinal":      "INTEGER",
+		"arguments_fingerprint": "TEXT",
+		"result_fingerprint":    "TEXT",
+		"result_status":         "TEXT",
+		"source":                "TEXT NOT NULL DEFAULT ''",
 	}); err != nil {
 		return err
 	}
@@ -1062,8 +1068,8 @@ func (s *Store) Insert(ctx context.Context, r Request) error {
 		 input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		 uri, method, client_ip, user_agent, upstream, client_status,
 		 finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
-		 cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state, audit_evidence)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?, ''))`,
 		r.ID, seq, r.SID, r.TS.UnixMilli(), r.Model, r.ClientModel, r.Provider, r.Route, r.Node, r.GatewayKey,
 		r.Protocol, r.InboundProtocol, r.ErrorStage, r.ErrorDirection, r.SSEPhase, r.EventIndex,
 		r.Effort, r.Status, r.Error, r.ErrorClass, r.DurationMS, r.TTFTMS,
@@ -1071,7 +1077,7 @@ func (s *Store) Insert(ctx context.Context, r Request) error {
 		r.URI, r.Method, r.ClientIP, r.UserAgent, r.Upstream, r.ClientStatus,
 		r.FinishReason, boolInt(r.SawDone), boolInt(r.Truncated), r.Retries,
 		boolInt(r.Subagent), r.SubagentSource, r.ConversationID, r.AgentID,
-		r.CacheWriteTokens, r.ReasoningTokens, r.GenParams, r.ContentCounts, r.SystemSHA256, r.SystemTokens, r.ToolAuditState)
+		r.CacheWriteTokens, r.ReasoningTokens, r.GenParams, r.ContentCounts, r.SystemSHA256, r.SystemTokens, r.ToolAuditState, string(r.AuditEvidence))
 	if err != nil {
 		return err
 	}
@@ -1196,7 +1202,7 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
-		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state,
+		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state, COALESCE(audit_evidence,''),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests` + where + ` ORDER BY ts DESC LIMIT ? OFFSET ?`
@@ -1218,7 +1224,7 @@ func (s *Store) Get(ctx context.Context, id string) (*Request, error) {
 		duration_ms, ttft_ms, input_tokens, output_tokens, cached_tokens, stream, bytes_in, bytes_out,
 		uri, method, client_ip, user_agent, upstream, client_status,
 		finish_reason, saw_done, truncated, retries, subagent, subagent_source, conversation_id, agent_id,
-		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state,
+		cache_write_tokens, reasoning_tokens, gen_params, content_counts, system_sha256, system_tokens, tool_audit_state, COALESCE(audit_evidence,''),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id),
 		EXISTS(SELECT 1 FROM request_captures c WHERE c.request_id = requests.request_id AND c.has_body = 1)
 		FROM requests WHERE request_id = ?`
@@ -1381,6 +1387,7 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 		var subagent int
 		var bytesIn, bytesOut int64
 		var hasCapture, hasBodyCapture int
+		var evidence string
 		if err := rows.Scan(&r.ID, &r.SID, &ts, &r.Model, &r.ClientModel,
 			&r.Provider, &r.Route, &r.Node, &r.GatewayKey, &r.Protocol,
 			&r.InboundProtocol, &r.ErrorStage, &r.ErrorDirection, &r.SSEPhase, &r.EventIndex,
@@ -1388,7 +1395,7 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 			&stream, &bytesIn, &bytesOut,
 			&r.URI, &r.Method, &r.ClientIP, &r.UserAgent, &r.Upstream, &r.ClientStatus,
 			&r.FinishReason, &sawDone, &truncated, &r.Retries, &subagent, &r.SubagentSource, &r.ConversationID, &r.AgentID,
-			&r.CacheWriteTokens, &r.ReasoningTokens, &r.GenParams, &r.ContentCounts, &r.SystemSHA256, &r.SystemTokens, &r.ToolAuditState,
+			&r.CacheWriteTokens, &r.ReasoningTokens, &r.GenParams, &r.ContentCounts, &r.SystemSHA256, &r.SystemTokens, &r.ToolAuditState, &evidence,
 			&hasCapture, &hasBodyCapture); err != nil {
 			return nil, err
 		}
@@ -1399,6 +1406,9 @@ func scanRequests(rows *sql.Rows) ([]Request, error) {
 		r.Subagent = subagent != 0
 		r.BytesIn = uint64(bytesIn)
 		r.BytesOut = uint64(bytesOut)
+		if evidence != "" {
+			r.AuditEvidence = json.RawMessage(evidence)
+		}
 		r.HasCapture = hasCapture != 0
 		r.HasBodyCapture = hasBodyCapture != 0
 		out = append(out, r)

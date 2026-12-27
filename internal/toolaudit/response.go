@@ -84,14 +84,7 @@ func responseCallsFromPayload(payload []byte) []Call {
 		return nil
 	}
 	var env struct {
-		Output []struct {
-			Type      string          `json:"type"`
-			CallID    string          `json:"call_id"`
-			ID        string          `json:"id"`
-			Name      string          `json:"name"`
-			Arguments string          `json:"arguments"`
-			Input     json.RawMessage `json:"input"`
-		} `json:"output"`
+		Output  []responsesItem `json:"output"`
 		Content []struct {
 			Type  string          `json:"type"`
 			ID    string          `json:"id"`
@@ -125,20 +118,9 @@ func responseCallsFromPayload(payload []byte) []Call {
 			if it.Type != "function_call" && it.Type != "custom_tool_call" {
 				continue
 			}
-			id := it.CallID
-			if id == "" {
-				id = it.ID
-			}
-			args := it.Arguments
-			if args == "" && len(it.Input) > 0 {
-				var s string
-				if json.Unmarshal(it.Input, &s) == nil {
-					args = s
-				} else {
-					args = compactJSON(it.Input)
-				}
-			}
-			calls = append(calls, Call{CallID: id, ToolName: it.Name, Arguments: args, FromResponse: true})
+			call := it.call()
+			call.FromResponse = true
+			calls = append(calls, call)
 		}
 		return calls
 	}

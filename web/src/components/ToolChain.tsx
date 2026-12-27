@@ -88,6 +88,8 @@ export function groupToolCalls(calls: ToolCall[], turns: ConversationTurn[]): To
       const turnB = effectiveTurn(b, turns) || MAX_INT;
       if (turnA !== turnB) return turnA - turnB;
       if (a.ts !== b.ts) return a.ts < b.ts ? -1 : 1;
+      const ordinal = (a.responseOrdinal ?? MAX_INT) - (b.responseOrdinal ?? MAX_INT);
+      if (ordinal) return ordinal;
       return a.callId < b.callId ? -1 : a.callId > b.callId ? 1 : 0;
     });
     return { key, label: groupLabel(key), calls: sorted };
@@ -214,10 +216,14 @@ function CallBlock({
         <span style={{ fontWeight: 600, fontSize: 13 }}>{`$ ${name}`}</span>
         {turnBadge}
         {resultBadge}
-        {call.isError ? (
+        {!call.orphan && call.source === 'response' ? <Tag style={{ marginInlineEnd: 0 }}>{t('模型提议')}</Tag> : null}
+        {!call.orphan && call.source === 'request' ? <Tag style={{ marginInlineEnd: 0 }}>{t('历史补录')}</Tag> : null}
+        {call.isError || call.resultStatus === 'error' ? (
           <Tag color="red" style={{ marginInlineEnd: 0 }}>
             {t('错误')}
           </Tag>
+        ) : call.resultRequestId ? (
+          <Tag style={{ marginInlineEnd: 0 }}>{call.resultStatus === 'success' ? t('已报告成功') : t('结果已回传')}</Tag>
         ) : null}
         {call.argumentsTruncated ? <Tag style={{ marginInlineEnd: 0 }}>{t('参数截断')}</Tag> : null}
         {call.resultTruncated ? <Tag style={{ marginInlineEnd: 0 }}>{t('结果截断')}</Tag> : null}
@@ -233,7 +239,7 @@ function CallBlock({
       ) : null}
       {!call.resultRequestId ? (
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {t('未记录结果')}
+          {call.resultState === 'pending' ? t('等待结果') : call.resultState === 'missing' ? t('后续未回传结果') : t('未记录结果')}
         </Typography.Text>
       ) : call.result ? (
         <div>

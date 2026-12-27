@@ -25,30 +25,34 @@ type Call struct {
 	ToolName     string `json:"toolName"`
 	Arguments    string `json:"arguments,omitempty"`
 	Pairing      string `json:"pairing,omitempty"`
+	Ordinal      int    `json:"-"`
 	FromResponse bool   `json:"-"`
 }
 
 // Result is one extracted tool result paired by call id.
 type Result struct {
-	CallID  string `json:"callId"`
-	Result  string `json:"result,omitempty"`
-	IsError bool   `json:"isError,omitempty"`
+	CallID      string `json:"callId"`
+	Result      string `json:"result,omitempty"`
+	IsError     bool   `json:"isError,omitempty"`
+	Status      string `json:"resultStatus,omitempty"`
+	Fingerprint string `json:"-"`
 }
 
 // Facts bundles the per-request audit extracts.
 type Facts struct {
-	Calls         []Call
-	Results       []Result
-	GenParams     string
-	ContentCounts string
-	SystemSHA256  string
-	SystemTokens  int
+	Calls            []Call
+	Results          []Result
+	GenParams        string
+	ContentCounts    string
+	SystemSHA256     string
+	SystemTokens     int
+	ToolsFingerprint string
 }
 
 // HasAny reports whether f carries anything worth recording.
 func (f Facts) HasAny() bool {
 	return len(f.Calls) > 0 || len(f.Results) > 0 || f.GenParams != "" ||
-		f.ContentCounts != "" || f.SystemSHA256 != ""
+		f.ContentCounts != "" || f.SystemSHA256 != "" || f.ToolsFingerprint != ""
 }
 
 // GenerationParams is the JSON payload stored in requests.gen_params.
@@ -262,6 +266,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 	switch proto {
 	case "anthropic":
 		var env struct {
+			Tools     json.RawMessage `json:"tools"`
 			System    json.RawMessage `json:"system"`
 			Messages  []anthropicMsg  `json:"messages"`
 			MaxTokens *int            `json:"max_tokens"`
@@ -273,6 +278,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 		if json.Unmarshal(body, &env) != nil {
 			return Facts{}
 		}
+		f.ToolsFingerprint = toolsFingerprint(env.Tools)
 		systemParts = append(systemParts, rawSystemTexts(env.System)...)
 		for _, m := range env.Messages {
 			counter.blocks(m.Content)
@@ -285,6 +291,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 
 	case "chat":
 		var env struct {
+			Tools     json.RawMessage `json:"tools"`
 			Messages  []chatMsg       `json:"messages"`
 			MaxTokens *int            `json:"max_tokens"`
 			MaxComp   *int            `json:"max_completion_tokens"`
@@ -296,6 +303,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 		if json.Unmarshal(body, &env) != nil {
 			return Facts{}
 		}
+		f.ToolsFingerprint = toolsFingerprint(env.Tools)
 		for _, m := range env.Messages {
 			counter.blocks(m.Content)
 			if m.ReasoningContent != "" {
@@ -319,6 +327,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 
 	case "responses":
 		var env struct {
+			Tools        json.RawMessage `json:"tools"`
 			Input        json.RawMessage `json:"input"`
 			Instructions string          `json:"instructions"`
 			MaxOutput    *int            `json:"max_output_tokens"`
@@ -329,6 +338,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 		if json.Unmarshal(body, &env) != nil {
 			return Facts{}
 		}
+		f.ToolsFingerprint = toolsFingerprint(env.Tools)
 		if env.Instructions != "" {
 			systemParts = append(systemParts, env.Instructions)
 		}
@@ -369,6 +379,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 
 	case "gemini":
 		var env struct {
+			Tools             json.RawMessage `json:"tools"`
 			SystemInstruction *struct {
 				Parts []struct {
 					Text string `json:"text"`
@@ -395,6 +406,7 @@ func ExtractRequest(uri string, body []byte) Facts {
 		if json.Unmarshal(body, &env) != nil {
 			return Facts{}
 		}
+		f.ToolsFingerprint = toolsFingerprint(env.Tools)
 		if env.SystemInstruction != nil {
 			for _, p := range env.SystemInstruction.Parts {
 				systemParts = append(systemParts, p.Text)

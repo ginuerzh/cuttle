@@ -192,6 +192,7 @@ func TestRequestDetailAuditFields(t *testing.T) {
 		Status: 200, CacheWriteTokens: 3, ReasoningTokens: 4,
 		GenParams: `{"maxTokens":9}`, ContentCounts: `{"textBlocks":2}`,
 		SystemSHA256: "deadbeef", SystemTokens: 7, ToolAuditState: "ok",
+		AuditEvidence: json.RawMessage(`{"coverage":"complete","usage":{"read":0}}`),
 	}
 	if err := rel.store.Insert(ctx, row); err != nil {
 		t.Fatal(err)
@@ -207,7 +208,7 @@ func TestRequestDetailAuditFields(t *testing.T) {
 	if err := json.Unmarshal(b, &detail); err != nil {
 		t.Fatalf("decode %s: %v", b, err)
 	}
-	for _, key := range []string{"cacheWriteTokens", "reasoningTokens", "genParams", "contentCounts", "systemSha256", "systemTokens", "auditState"} {
+	for _, key := range []string{"cacheWriteTokens", "reasoningTokens", "genParams", "contentCounts", "systemSha256", "systemTokens", "auditState", "auditEvidence"} {
 		if _, ok := detail[key]; !ok {
 			t.Fatalf("detail missing %q: %s", key, b)
 		}
@@ -221,7 +222,7 @@ func TestRequestDetailAuditFields(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("list = %d: %s", resp.StatusCode, b)
 	}
-	if strings.Contains(string(b), "genParams") || strings.Contains(string(b), "systemSha256") || strings.Contains(string(b), "auditState") {
+	if strings.Contains(string(b), "genParams") || strings.Contains(string(b), "systemSha256") || strings.Contains(string(b), "auditState") || strings.Contains(string(b), "auditEvidence") {
 		t.Fatalf("list leaked audit fields: %s", b)
 	}
 }
