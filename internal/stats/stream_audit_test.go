@@ -183,3 +183,35 @@ func TestStreamAuditRetryClearsDiscardedFinish(t *testing.T) {
 		t.Fatalf("discarded attempt leaked: %+v", fact)
 	}
 }
+
+func TestToolCallsOrderNullResponseOrdinalLast(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	ts := time.Now().UTC().Truncate(time.Millisecond)
+	calls := []ToolCall{
+		{Scope: "c1", ConversationID: "c1", RequestID: "r1", CallID: "a_recovered", ToolName: "read", Source: "request", ResponseOrdinal: 0, TS: ts},
+		{Scope: "c1", ConversationID: "c1", RequestID: "r1", CallID: "z_first", ToolName: "read", Source: "response", ResponseOrdinal: 1, TS: ts},
+		{Scope: "c1", ConversationID: "c1", RequestID: "r1", CallID: "m_second", ToolName: "write", Source: "response", ResponseOrdinal: 2, TS: ts},
+	}
+	if err := s.PutToolCalls(ctx, calls); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"z_first", "m_second", "a_recovered"}
+	for _, tc := range []struct {
+		name string
+		fn   func() ([]ToolCall, bool, error)
+	}{
+		{"conversation", func() ([]ToolCall, bool, error) { return s.ToolCallsByConversation(ctx, "c1", 10) }},
+		{"request", func() ([]ToolCall, bool, error) { return s.ToolCallsByRequest(ctx, "r1", 10) }},
+	} {
+		got, _, err := tc.fn()
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("%s: got=%+v err=%v", tc.name, got, err)
+		}
+		for i, id := range want {
+			if got[i].CallID != id {
+				t.Fatalf("%s: order=%+v want=%v", tc.name, got, want)
+			}
+		}
+	}
+}

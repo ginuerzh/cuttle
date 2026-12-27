@@ -64,9 +64,14 @@ func (c *Collector) Observe(protocol, phase string, body []byte, usage CacheUsag
 		c.seen = len(trimmed) > 0
 		if protocol == "openai-responses" {
 			c.output(body)
-		} else {
-			for _, call := range ExtractResponseCalls(body, "") {
-				c.add(call, false)
+		} else if c.seen {
+			if !json.Valid(trimmed) || bytes.Equal(trimmed, []byte("null")) {
+				c.evidence.Gap("tool_input_invalid")
+			} else {
+				object := protocol == "anthropic" || protocol == "openai-chat"
+				for _, call := range ExtractResponseCalls(body, "") {
+					c.add(call, object)
+				}
 			}
 		}
 		c.end()
@@ -90,12 +95,14 @@ func (c *Collector) Observe(protocol, phase string, body []byte, usage CacheUsag
 		case "openai-responses":
 			c.responseEvent(payload)
 		case "gemini":
-			if bytes.Contains(payload, []byte(`"functionCall"`)) {
+			if hasGeminiFunctionCall(payload) {
 				c.evidence.Gap("tool_stream_unsupported")
 			}
+		default:
+			c.evidence.Gap("tool_stream_unsupported")
 		}
 	})
-	if phase == "end" {
+	if strings.EqualFold(phase, "end") {
 		c.end()
 	}
 }
@@ -203,6 +210,32 @@ func (c *Collector) add(call Call, object bool) {
 func validObject(s string) bool {
 	b := bytes.TrimSpace([]byte(s))
 	return len(b) > 0 && b[0] == '{' && json.Valid(b)
+}
+
+func hasGeminiFunctionCall(payload []byte) bool {
+	if !bytes.Contains(payload, []byte(`"functionCall"`)) {
+		return false
+	}
+	var env struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					FunctionCall json.RawMessage `json:"functionCall"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if json.Unmarshal(payload, &env) != nil {
+		return true
+	}
+	for _, cand := range env.Candidates {
+		for _, part := range cand.Content.Parts {
+			if len(part.FunctionCall) > 0 && !bytes.Equal(bytes.TrimSpace(part.FunctionCall), []byte("null")) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *Collector) start(k slot) *partial {

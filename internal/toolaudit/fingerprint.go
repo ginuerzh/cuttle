@@ -18,13 +18,11 @@ func fingerprint(kind, value string) string {
 }
 
 func toolsFingerprint(raw json.RawMessage) string {
-	if len(raw) == 0 {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return fingerprint("tools", "[]")
 	}
-	if bytes.Equal(raw, []byte("null")) {
-		return ""
-	}
-	return fingerprint("tools", compactJSON(raw))
+	return fingerprint("tools", compactJSON(trimmed))
 }
 
 // ArgumentsFingerprint normalizes object key order without rounding large

@@ -3,6 +3,7 @@ package toolaudit
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 )
 
 func (c *Collector) anthropic(data []byte) {
@@ -118,19 +119,25 @@ func (c *Collector) chat(data []byte) {
 		if choice.Finish == "" {
 			continue
 		}
-		found := false
-		for k, p := range c.parts {
-			if k.choice != choice.Index || p.closed {
+		var keys []slot
+		for k := range c.parts {
+			if k.choice == choice.Index {
+				keys = append(keys, k)
+			}
+		}
+		slices.SortFunc(keys, func(a, b slot) int { return a.index - b.index })
+		for _, k := range keys {
+			p := c.parts[k]
+			if p.closed {
 				continue
 			}
-			found = true
 			if choice.Finish != "tool_calls" {
 				p.invalid = true
 				c.evidence.Gap("tool_stream_incomplete")
 			}
 			c.closePart(p)
 		}
-		if !found && choice.Finish == "tool_calls" {
+		if len(keys) == 0 && choice.Finish == "tool_calls" {
 			c.evidence.Gap("tool_stream_incomplete")
 		}
 	}

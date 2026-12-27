@@ -76,12 +76,12 @@ func (s *Store) PutToolCalls(ctx context.Context, calls []ToolCall) error {
 
 // ToolCallsByConversation returns the conversation's tool calls in time order.
 func (s *Store) ToolCallsByConversation(ctx context.Context, conversationID string, limit int) ([]ToolCall, bool, error) {
-	return s.toolCallsQuery(ctx, `WHERE conversation_id = ? ORDER BY ts ASC, response_ordinal ASC, call_id ASC`, conversationID, limit)
+	return s.toolCallsQuery(ctx, `WHERE conversation_id = ? ORDER BY ts ASC, response_ordinal IS NULL, response_ordinal ASC, call_id ASC`, conversationID, limit)
 }
 
 // ToolCallsByRequest returns the tool calls first seen in one request.
 func (s *Store) ToolCallsByRequest(ctx context.Context, requestID string, limit int) ([]ToolCall, bool, error) {
-	return s.toolCallsQuery(ctx, `WHERE request_id = ? ORDER BY ts ASC, response_ordinal ASC, call_id ASC`, requestID, limit)
+	return s.toolCallsQuery(ctx, `WHERE request_id = ? ORDER BY ts ASC, response_ordinal IS NULL, response_ordinal ASC, call_id ASC`, requestID, limit)
 }
 
 func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit int) ([]ToolCall, bool, error) {

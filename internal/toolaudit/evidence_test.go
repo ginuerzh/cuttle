@@ -63,3 +63,12 @@ func TestAuditFingerprintsAndStatus(t *testing.T) {
 		t.Fatalf("inferred outcome from text: %+v", chat)
 	}
 }
+
+func TestToolsFingerprintNullMatchesOmitted(t *testing.T) {
+	omitted := ExtractRequest("/v1/chat/completions", []byte(`{"messages":[]}`)).ToolsFingerprint
+	empty := ExtractRequest("/v1/chat/completions", []byte(`{"messages":[],"tools":[]}`)).ToolsFingerprint
+	nullTools := ExtractRequest("/v1/chat/completions", []byte(`{"messages":[],"tools":null}`)).ToolsFingerprint
+	if omitted == "" || omitted != empty || omitted != nullTools {
+		t.Fatalf("omitted=%q empty=%q null=%q", omitted, empty, nullTools)
+	}
+}

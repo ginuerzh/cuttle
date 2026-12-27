@@ -127,3 +127,70 @@ func TestGeminiStreamUnknown(t *testing.T) {
 		t.Fatalf("nonstream: %+v %+v", got, e)
 	}
 }
+
+func TestCollectorNonStreamingValidation(t *testing.T) {
+	t.Run("malformed json", func(t *testing.T) {
+		var c Collector
+		c.Observe("openai-chat", "", []byte(`{"choices":[`), CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 0 || e.Coverage != "gapped" || !slices.Contains(e.Gaps, "tool_input_invalid") {
+			t.Fatalf("malformed=%+v %+v", got, e)
+		}
+	})
+	t.Run("invalid chat args", func(t *testing.T) {
+		var c Collector
+		c.Observe("openai-chat", "", []byte(`{"choices":[{"message":{"tool_calls":[{"id":"c1","function":{"name":"read","arguments":"{bad"}}]}}}]}`), CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 0 || e.Coverage != "gapped" || !slices.Contains(e.Gaps, "tool_input_invalid") {
+			t.Fatalf("invalid chat args=%+v %+v", got, e)
+		}
+	})
+	t.Run("invalid anthropic input", func(t *testing.T) {
+		var c Collector
+		c.Observe("anthropic", "", []byte(`{"content":[{"type":"tool_use","id":"c1","name":"read","input":null}]}`), CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 0 || e.Coverage != "gapped" || !slices.Contains(e.Gaps, "tool_input_invalid") {
+			t.Fatalf("invalid anthropic input=%+v %+v", got, e)
+		}
+	})
+	t.Run("gemini omitted args", func(t *testing.T) {
+		var c Collector
+		c.Observe("gemini", "", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"ping"}}]}}]}`), CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 1 || e.Coverage != "complete" {
+			t.Fatalf("gemini=%+v %+v", got, e)
+		}
+	})
+}
+
+func TestCollectorStreamProtocolAndEdgeCases(t *testing.T) {
+	t.Run("unknown protocol", func(t *testing.T) {
+		var c Collector
+		c.Observe("unknown-proto", "event", []byte(`data: {"ok":true}`+"\n\n"), CacheUsage{})
+		c.Observe("unknown-proto", "END", nil, CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 0 || e.Coverage != "unknown" || !slices.Contains(e.Gaps, "tool_stream_unsupported") {
+			t.Fatalf("unknown=%+v %+v", got, e)
+		}
+	})
+	t.Run("gemini text mentioning functionCall", func(t *testing.T) {
+		var c Collector
+		c.Observe("gemini", "event", []byte(`data: {"candidates":[{"content":{"parts":[{"text":"Use \"functionCall\" in JSON"}]}}]}`+"\n\n"), CacheUsage{})
+		c.Observe("gemini", "END", nil, CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 0 || e.Coverage != "complete" || len(e.Gaps) != 0 {
+			t.Fatalf("gemini text=%+v %+v", got, e)
+		}
+	})
+	t.Run("chat repeated finish_reason tool_calls", func(t *testing.T) {
+		var c Collector
+		c.Observe("openai-chat", "event", []byte(`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{}"}}]}}]}`+"\n\n"), CacheUsage{})
+		c.Observe("openai-chat", "event", []byte(`data: {"choices":[{"index":0,"finish_reason":"tool_calls"}]}`+"\n\n"), CacheUsage{})
+		c.Observe("openai-chat", "event", []byte(`data: {"choices":[{"index":0,"finish_reason":"tool_calls"}]}`+"\n\n"), CacheUsage{})
+		c.Observe("openai-chat", "END", []byte("data: [DONE]\n\n"), CacheUsage{})
+		got, e := c.Finish()
+		if len(got) != 1 || got[0].CallID != "c1" || e.Coverage != "complete" || len(e.Gaps) != 0 {
+			t.Fatalf("repeated finish=%+v %+v", got, e)
+		}
+	})
+}
