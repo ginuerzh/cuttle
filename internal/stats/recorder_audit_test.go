@@ -165,6 +165,7 @@ func TestRecorderCapsAndTruncatesToolCalls(t *testing.T) {
 		calls = append(calls, toolaudit.Call{CallID: "c" + string(rune('0'+i%10)) + "-" + time.Duration(i).String(), ToolName: "t"})
 	}
 	facts.AddToolAudit(sid, toolaudit.Facts{Calls: calls})
+	facts.ToolCollector(sid, 0).Observe("anthropic", "", []byte(`{"content":[]}`), toolaudit.CacheUsage{})
 
 	if err := NewRecorder(s, facts, nil, nil).Record(ctx, auditPayload(t, sid, true)); err != nil {
 		t.Fatal(err)
@@ -176,6 +177,9 @@ func TestRecorderCapsAndTruncatesToolCalls(t *testing.T) {
 	}
 	if truncated || len(got) != toolaudit.MaxCallsPerRequest {
 		t.Fatalf("rows = %d truncated=%v, want %d", len(got), truncated, toolaudit.MaxCallsPerRequest)
+	}
+	if got[0].ArgumentsFingerprint != toolaudit.ArgumentsFingerprint(big) || !strings.Contains(string(row.AuditEvidence), "tool_row_limit") || !strings.Contains(string(row.AuditEvidence), "tool_name_truncated") {
+		t.Fatalf("capture limits or fingerprint lost: %s", row.AuditEvidence)
 	}
 	if got[0].CallID != "big" || !got[0].ArgumentsTruncated || len(got[0].Arguments) > toolaudit.MaxArgumentsBytes || len(got[0].ToolName) > toolaudit.MaxToolNameBytes {
 		t.Fatalf("truncation row = %+v len(args)=%d len(name)=%d", got[0], len(got[0].Arguments), len(got[0].ToolName))

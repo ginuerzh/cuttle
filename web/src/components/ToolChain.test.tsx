@@ -186,6 +186,20 @@ describe('ToolChain banner', () => {
 });
 
 describe('ToolChain calls', () => {
+  it('keeps response order and distinguishes proposals, recovery and reported outcomes', () => {
+    const calls = [
+      call({ callId: 'a', responseOrdinal: 2, source: 'response', resultState: 'pending', resultRequestId: undefined, result: undefined }),
+      call({ callId: 'z', responseOrdinal: 1, source: 'response', resultState: 'reported', result: '' }),
+      call({ callId: 'old', source: 'request', resultState: 'missing', resultRequestId: undefined, result: undefined }),
+    ];
+    expect(groupToolCalls(calls, turns)[0].calls.map((c) => c.callId)).toEqual(['z', 'a', 'old']);
+    const html = renderToStaticMarkup(<ToolChain data={data({ calls })} turns={turns} />);
+    for (const label of ['模型提议', '历史补录', '等待结果', '后续未回传结果', '结果已回传']) {
+      expect(html).toContain(label);
+    }
+    expect(html).not.toContain('已报告成功');
+  });
+
   it('renders groups, turn badges, result arrow and tags', () => {
     const html = renderToStaticMarkup(
       <ToolChain

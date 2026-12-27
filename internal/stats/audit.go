@@ -2,6 +2,7 @@ package stats
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 // heuristic merge); the computed fields say which turn produced the call.
 type ToolChainCall struct {
 	ToolCall
+	ResultState     string `json:"resultState,omitempty"`
 	OriginTurn      int    `json:"originTurn,omitempty"`
 	OriginRequestID string `json:"originRequestId,omitempty"`
 	OriginAgentID   string `json:"originAgentId,omitempty"`
@@ -70,6 +72,8 @@ type auditTurn struct {
 	Turn            int
 	RequestID       string
 	AuditState      string
+	Coverage        string
+	Gaps            []string
 	FinishReason    string
 	Subagent        bool
 	AgentID         string
@@ -92,7 +96,7 @@ func (s *Store) ToolAuditConversation(ctx context.Context, conversationID string
 		return &out, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		r.request_id, r.subagent, r.agent_id, r.finish_reason, r.tool_audit_state,
+		r.request_id, r.subagent, r.agent_id, r.finish_reason, r.tool_audit_state, r.stream, COALESCE(r.audit_evidence,''),
 		(c.request_id IS NOT NULL), COALESCE(c.has_body, 0), COALESCE(c.capture_origin, ''),
 		COALESCE(c.sse_retention, ''), COALESCE(c.truncated_fields, '')
 		FROM requests r
@@ -108,10 +112,22 @@ func (s *Store) ToolAuditConversation(ctx context.Context, conversationID string
 	var turns []auditTurn
 	for rows.Next() {
 		var t auditTurn
-		var subagent, hasCapture, hasBody int
-		if err := rows.Scan(&t.RequestID, &subagent, &t.AgentID, &t.FinishReason, &t.AuditState,
+		var subagent, hasCapture, hasBody, stream int
+		var raw string
+		if err := rows.Scan(&t.RequestID, &subagent, &t.AgentID, &t.FinishReason, &t.AuditState, &stream, &raw,
 			&hasCapture, &hasBody, &t.CaptureOrigin, &t.SSERetention, &t.TruncatedFields); err != nil {
 			return nil, err
+		}
+		if raw != "" {
+			var e toolaudit.Evidence
+			if json.Unmarshal([]byte(raw), &e) != nil || e.Coverage == "" {
+				t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
+			} else {
+				t.Coverage, t.Gaps = e.Coverage, e.Gaps
+			}
+		} else if stream != 0 {
+			// Rows predating assembly cannot attest to complete streams.
+			t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
 		}
 		t.Subagent = subagent != 0
 		t.HasCapture = hasCapture != 0
@@ -246,6 +262,9 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 			heuristic = true
 		}
 		chain := ToolChainCall{ToolCall: c}
+		if c.ResultRequestID != "" {
+			chain.ResultState = "reported"
+		}
 		firstSeen := turnOf(byRequest, turns, c.RequestID)
 
 		if c.ToolName == "" {
@@ -287,8 +306,15 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 			if c.ResultTruncated {
 				callGaps = append(callGaps, ToolAuditGap{Kind: "result_truncated", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
 			}
-			if c.ResultRequestID == "" && effectiveTurn > 0 && threadHasLaterTurn(threads, turns, thread, effectiveTurn) {
-				callGaps = append(callGaps, ToolAuditGap{Kind: "missing_result", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
+			if c.ResultRequestID == "" && effectiveTurn > 0 {
+				if !threadHasLaterTurn(threads, turns, thread, effectiveTurn) {
+					if !chain.OriginUnknown && !truncatedTurns {
+						chain.ResultState = "pending"
+					}
+				} else {
+					chain.ResultState = "missing"
+					callGaps = append(callGaps, ToolAuditGap{Kind: "missing_result", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
+				}
 			}
 		}
 		if chain.OriginUnknown {
@@ -298,12 +324,19 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 	}
 
 	var turnGaps []ToolAuditGap
-	hasOK, hasLegacy := false, false
+	hasOK, hasUnknown := false, false
 	for _, idx := range auditable {
 		t := turns[idx]
 		switch t.AuditState {
 		case toolaudit.AuditStateOK:
-			hasOK = true
+			if t.Coverage == "unknown" {
+				hasUnknown = true
+			} else {
+				hasOK = true
+			}
+			for _, reason := range t.Gaps {
+				turnGaps = append(turnGaps, ToolAuditGap{Kind: reason, Turn: t.Turn, RequestID: t.RequestID})
+			}
 		case toolaudit.AuditStateOff:
 			turnGaps = append(turnGaps, ToolAuditGap{Kind: "audit_off", Turn: t.Turn, RequestID: t.RequestID})
 		case toolaudit.AuditStateUnavailable:
@@ -311,7 +344,7 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 		default:
 			// Legacy ("") and any unrecognized state: unknown audit state,
 			// never proves completeness.
-			hasLegacy = true
+			hasUnknown = true
 			turnGaps = append(turnGaps, ToolAuditGap{Kind: "legacy", Turn: t.Turn, RequestID: t.RequestID})
 		}
 	}
@@ -327,7 +360,7 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 		}
 		satisfied := false
 		for _, ch := range out.Calls {
-			if ch.ToolName != "" && ch.RequestID == t.RequestID {
+			if ch.ToolName != "" && isResponseSource(ch.ToolCall) && ch.OriginRequestID == t.RequestID {
 				satisfied = true
 				break
 			}
@@ -385,8 +418,8 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 	switch {
 	case len(auditable) == 0:
 		// No auditable turns: nothing to judge.
-	case !hasOK && hasLegacy:
-		// Legacy turns never prove completeness.
+	case !hasOK && hasUnknown:
+		// Legacy and unsupported turns cannot establish completeness.
 	case hasOK:
 		if len(gaps) > 0 {
 			verdict = "gapped"
@@ -540,6 +573,8 @@ func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, n
 				work[i].ResultTruncated = cand.ResultTruncated
 				work[i].ResultRequestID = cand.ResultRequestID
 				work[i].IsError = cand.IsError
+				work[i].ResultStatus = cand.ResultStatus
+				work[i].ResultFingerprint = cand.ResultFingerprint
 			}
 			used[j] = true
 			dropped[j] = true

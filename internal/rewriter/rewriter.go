@@ -34,6 +34,7 @@ type Sink interface {
 	AddConversationTitle(sid, title string)
 	HasConversationTitle(sid string) bool
 	IsConversationTitled(conversationID string) bool
+	ToolCollector(sid string, attempt int) *toolaudit.Collector
 	AddToolAudit(sid string, f toolaudit.Facts)
 	AddToolAuditState(sid, state string)
 	AddUsageDetails(sid string, cacheWrite, reasoning int)
@@ -137,8 +138,17 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		}
 		r.opts.Sink.AddToolAuditState(meta.SID, state)
 	}
-	if isRequest && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
-		r.extractToolAuditRequest(meta, original, convID)
+	var collector *toolaudit.Collector
+	var cacheUsage toolaudit.CacheUsage
+	if r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
+		auditAttempt := attempt
+		if _, ok := md["attempt"]; !ok {
+			auditAttempt = -1
+		}
+		collector = r.opts.Sink.ToolCollector(meta.SID, auditAttempt)
+		if isRequest {
+			r.extractToolAuditRequest(meta, original, convID)
+		}
 	}
 	review := inbound == "anthropic" && !isCountTokensURI(meta.URI) && r.opts.SafeguardsClassifier != nil && r.opts.SafeguardsStore != nil
 	if isRequest && review {
@@ -187,12 +197,17 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 			r.opts.Sink.AddStreamState(meta.SID, "", true)
 		}
 		if r.opts.ToolAudit && !isCountTokensURI(meta.URI) {
-			if u := toolaudit.ExtractUsage(b); u.HasAny() {
+			u, cache := toolaudit.InspectUsage(b, r.opts.Protocol)
+			cacheUsage = cache
+			if u.HasAny() {
 				r.opts.Sink.AddUsageDetails(meta.SID, u.CacheWrite, u.Reasoning)
 			}
 		}
 	}
 	if err != nil {
+		if collector != nil {
+			collector.Interrupt()
+		}
 		if review {
 			r.opts.SafeguardsStore.Take(meta.SID)
 		}
@@ -259,11 +274,13 @@ func (r *Rewriter) Rewrite(ctx context.Context, b []byte, opts ...corerewriter.R
 		}
 	}
 	r.captureRewrite(meta, original, res.Data, res, attempt)
-	if strings.EqualFold(meta.Direction, "response") && r.opts.ToolAudit && r.opts.Sink != nil && !isCountTokensURI(meta.URI) {
-		// Read the client-facing body so response-side call ids match what the
-		// client replays in the next turn's request history.
-		if calls := toolaudit.ExtractResponseCalls(res.Data, meta.SSEPhase); len(calls) > 0 {
-			r.opts.Sink.AddToolAudit(meta.SID, toolaudit.Facts{Calls: calls})
+	if collector != nil && strings.EqualFold(meta.Direction, "response") {
+		// Only observe the final client wire bytes. Do not let synthetic end
+		// events on a broken upstream validate an unfinished tool call.
+		if stringValue(md["stream_error"]) != "" || ctx.Err() != nil {
+			collector.Interrupt()
+		} else {
+			collector.Observe(inbound, meta.SSEPhase, res.Data, cacheUsage)
 		}
 	}
 	if clientEffort != "" {
@@ -301,10 +318,11 @@ func (r *Rewriter) clampRequestEffort(meta engine.Meta, body []byte, ceiling, cl
 func (r *Rewriter) extractToolAuditRequest(meta engine.Meta, body []byte, convID string) {
 	f := toolaudit.ExtractRequest(meta.URI, body)
 	filtered := toolaudit.Facts{
-		GenParams:     f.GenParams,
-		ContentCounts: f.ContentCounts,
-		SystemSHA256:  f.SystemSHA256,
-		SystemTokens:  f.SystemTokens,
+		GenParams:        f.GenParams,
+		ContentCounts:    f.ContentCounts,
+		SystemSHA256:     f.SystemSHA256,
+		SystemTokens:     f.SystemTokens,
+		ToolsFingerprint: f.ToolsFingerprint,
 	}
 	// Conversationless requests have no scope to deduplicate across turns;
 	// the seen sets stay untouched and the per-request PK upsert keeps rows

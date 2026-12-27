@@ -25,6 +25,7 @@ type sinkStub struct {
 	markedAt          time.Time
 	title             string
 	titled            map[string]struct{}
+	collector         toolaudit.Collector
 	auditFacts        []toolaudit.Facts
 	auditStates       []string
 	usageCW           int

@@ -11,6 +11,8 @@ import (
 	"github.com/ginuerzh/cuttle/internal/toolaudit"
 )
 
+func (s *sinkStub) ToolCollector(_ string, _ int) *toolaudit.Collector { return &s.collector }
+
 func (s *sinkStub) AddToolAudit(_ string, f toolaudit.Facts) {
 	s.auditFacts = append(s.auditFacts, f)
 }
@@ -143,8 +145,9 @@ func TestRewriteToolAuditResponseNonStream(t *testing.T) {
 	if _, err := rw.Rewrite(context.Background(), body, auditMeta("s1", "response", "/v1/messages", "")); err != nil {
 		t.Fatal(err)
 	}
-	if len(sink.auditFacts) != 1 || len(sink.auditFacts[0].Calls) != 1 || sink.auditFacts[0].Calls[0].CallID != "toolu_1" {
-		t.Fatalf("audit facts = %+v", sink.auditFacts)
+	calls, evidence := sink.collector.Finish()
+	if evidence.Coverage != "complete" || len(calls) != 1 || calls[0].CallID != "toolu_1" {
+		t.Fatalf("response calls = %+v evidence=%+v", calls, evidence)
 	}
 	if sink.usageCW != 7 {
 		t.Fatalf("usage cache write = %d, want 7", sink.usageCW)
@@ -158,8 +161,9 @@ func TestRewriteToolAuditResponseCompletedEvent(t *testing.T) {
 	if _, err := rw.Rewrite(context.Background(), body, auditMeta("s1", "response", "/v1/responses", "event")); err != nil {
 		t.Fatal(err)
 	}
-	if len(sink.auditFacts) != 1 || len(sink.auditFacts[0].Calls) != 1 {
-		t.Fatalf("audit facts = %+v", sink.auditFacts)
+	calls, evidence := sink.collector.Finish()
+	if evidence.Coverage != "complete" || len(calls) != 1 {
+		t.Fatalf("response calls = %+v evidence=%+v", calls, evidence)
 	}
 	if sink.usageReasoning != 9 {
 		t.Fatalf("usage reasoning = %d, want 9", sink.usageReasoning)
@@ -199,14 +203,14 @@ func TestRewriteToolAuditState(t *testing.T) {
 	}
 }
 
-func TestRewriteToolAuditIgnoresAnthropicStreamDeltas(t *testing.T) {
+func TestRewriteToolAuditStopReasonAloneDoesNotInventCall(t *testing.T) {
 	sink := &sinkStub{}
 	rw := New(engine.New(engine.Options{}), Options{Sink: sink, ToolAudit: true, Protocol: "anthropic"})
 	body := []byte(`event: message_delta` + "\n" + `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}`)
 	if _, err := rw.Rewrite(context.Background(), body, auditMeta("s1", "response", "/v1/messages", "event")); err != nil {
 		t.Fatal(err)
 	}
-	if len(sink.auditFacts) != 0 {
+	if calls, _ := sink.collector.Finish(); len(calls) != 0 || len(sink.auditFacts) != 0 {
 		t.Fatalf("audit facts = %+v, want none", sink.auditFacts)
 	}
 }

@@ -79,6 +79,7 @@ type chatMsg struct {
 }
 
 type responsesItem struct {
+	Status    string          `json:"status"`
 	Type      string          `json:"type"`
 	Role      string          `json:"role"`
 	Text      string          `json:"text"`
@@ -128,7 +129,7 @@ func appendAnthropicCalls(f *Facts, msgs []anthropicMsg) {
 			Name      string          `json:"name"`
 			Input     json.RawMessage `json:"input"`
 			Content   json.RawMessage `json:"content"`
-			IsError   bool            `json:"is_error"`
+			IsError   *bool           `json:"is_error"`
 		}
 		if json.Unmarshal(trimmed, &blocks) != nil {
 			continue
@@ -143,9 +144,11 @@ func appendAnthropicCalls(f *Facts, msgs []anthropicMsg) {
 				})
 			case "tool_result":
 				f.Results = append(f.Results, Result{
-					CallID:  b.ToolUseID,
-					Result:  contentText(b.Content),
-					IsError: b.IsError,
+					CallID:      b.ToolUseID,
+					Result:      contentText(b.Content),
+					IsError:     b.IsError != nil && *b.IsError,
+					Status:      resultStatus(b.IsError),
+					Fingerprint: resultFingerprint(b.Content),
 				})
 			}
 		}
@@ -176,8 +179,9 @@ func appendChatCalls(f *Facts, msgs []chatMsg) {
 		switch strings.ToLower(strings.TrimSpace(m.Role)) {
 		case "tool":
 			f.Results = append(f.Results, Result{
-				CallID: m.ToolCallID,
-				Result: contentText(m.Content),
+				CallID:      m.ToolCallID,
+				Result:      contentText(m.Content),
+				Fingerprint: resultFingerprint(m.Content),
 			})
 		case "function":
 			id := "chat:fn:" + m.Name
@@ -186,8 +190,9 @@ func appendChatCalls(f *Facts, msgs []chatMsg) {
 				legacyByName[m.Name] = q[1:]
 			}
 			f.Results = append(f.Results, Result{
-				CallID: id,
-				Result: contentText(m.Content),
+				CallID:      id,
+				Result:      contentText(m.Content),
+				Fingerprint: resultFingerprint(m.Content),
 			})
 		}
 	}
@@ -197,24 +202,12 @@ func appendResponsesCalls(f *Facts, items []responsesItem) {
 	for _, it := range items {
 		switch it.Type {
 		case "function_call", "custom_tool_call":
-			id := it.CallID
-			if id == "" {
-				id = it.ID
-			}
-			args := it.Arguments
-			if args == "" && len(it.Input) > 0 {
-				var s string
-				if json.Unmarshal(it.Input, &s) == nil {
-					args = s
-				} else {
-					args = compactJSON(it.Input)
-				}
-			}
-			f.Calls = append(f.Calls, Call{CallID: id, ToolName: it.Name, Arguments: args})
+			f.Calls = append(f.Calls, it.call())
 		case "function_call_output", "custom_tool_call_output":
 			f.Results = append(f.Results, Result{
-				CallID: it.CallID,
-				Result: contentText(it.Output),
+				CallID:      it.CallID,
+				Result:      contentText(it.Output),
+				Fingerprint: resultFingerprint(it.Output),
 			})
 		}
 	}
@@ -262,11 +255,38 @@ func appendGeminiCalls(f *Facts, contents []geminiContent) {
 					}
 				}
 				f.Results = append(f.Results, Result{
-					CallID:  id,
-					Result:  compactJSON(part.FunctionResponse.Response),
-					IsError: isErr,
+					CallID:      id,
+					Result:      compactJSON(part.FunctionResponse.Response),
+					IsError:     isErr,
+					Fingerprint: resultFingerprint(part.FunctionResponse.Response),
 				})
 			}
 		}
 	}
+}
+
+// The wire ID for a Responses call is call_id when present. Custom
+// tools may carry a plain string rather than JSON function arguments.
+func (it responsesItem) call() Call {
+	id := it.CallID
+	if id == "" {
+		id = it.ID
+	}
+	args := it.Arguments
+	if args == "" && len(it.Input) > 0 {
+		if json.Unmarshal(it.Input, &args) != nil {
+			args = compactJSON(it.Input)
+		}
+	}
+	return Call{CallID: id, ToolName: it.Name, Arguments: args}
+}
+
+func resultStatus(isError *bool) string {
+	if isError == nil {
+		return ""
+	}
+	if *isError {
+		return "error"
+	}
+	return "success"
 }

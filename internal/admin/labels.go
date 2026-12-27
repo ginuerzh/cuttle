@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/ginuerzh/cuttle/internal/identity"
 	"github.com/ginuerzh/cuttle/internal/stats"
@@ -113,13 +114,14 @@ type requestView struct {
 	SubagentSource string `json:"subagentSource,omitempty"`
 	// Audit extracts shadow the json:"-" row fields; the request detail fills
 	// them, the list leaves them zero so the keys stay out of list payloads.
-	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
-	ReasoningTokens  *int64 `json:"reasoningTokens,omitempty"`
-	GenParams        string `json:"genParams,omitempty"`
-	ContentCounts    string `json:"contentCounts,omitempty"`
-	SystemSHA256     string `json:"systemSha256,omitempty"`
-	SystemTokens     *int64 `json:"systemTokens,omitempty"`
-	AuditState       string `json:"auditState,omitempty"`
+	CacheWriteTokens *int64          `json:"cacheWriteTokens,omitempty"`
+	ReasoningTokens  *int64          `json:"reasoningTokens,omitempty"`
+	GenParams        string          `json:"genParams,omitempty"`
+	ContentCounts    string          `json:"contentCounts,omitempty"`
+	SystemSHA256     string          `json:"systemSha256,omitempty"`
+	SystemTokens     *int64          `json:"systemTokens,omitempty"`
+	AuditEvidence    json.RawMessage `json:"auditEvidence,omitempty"`
+	AuditState       string          `json:"auditState,omitempty"`
 }
 
 // withAudit exposes the row's audit extracts for the detail payload.
@@ -140,6 +142,7 @@ func (v *requestView) withAudit() {
 		v.SystemTokens = &st
 	}
 	v.AuditState = v.Request.ToolAuditState
+	v.AuditEvidence = v.Request.AuditEvidence
 }
 
 // withSubagent exposes the row's class fields for the detail payload. The
