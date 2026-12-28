@@ -1,3 +1,4 @@
+import { ToolTimeline } from './ToolTimeline';
 import { Alert, Button, Tag, Typography } from 'antd';
 import { useState, type CSSProperties } from 'react';
 import type { ConversationTurn, ToolCall, ToolCallsResponse } from '../api/types';
@@ -254,17 +255,18 @@ function CallBlock({
 }
 
 /**
- * Terminal-style tool-call chain for one conversation: a completeness banner
- * (verdict, caveats, capture evidence) above calls grouped by thread.
+ * Render the timeline when supported, preserving the legacy response fallback.
  */
 export function ToolChain({
   data,
+  conversationId,
   turns,
   loading,
   failed,
   onRetry,
   onOpenRequest,
 }: {
+  conversationId?: string;
   data: ToolCallsResponse | null;
   turns: ConversationTurn[];
   loading?: boolean;
@@ -272,7 +274,7 @@ export function ToolChain({
   onRetry?: () => void;
   onOpenRequest?: (requestId: string) => void;
 }) {
-  if (loading) {
+  if (loading && !data) {
     return <Typography.Text type="secondary">{t('加载中…')}</Typography.Text>;
   }
 
@@ -311,10 +313,14 @@ export function ToolChain({
     }
   }
 
-  const groups = groupToolCalls(data.calls, turns);
+  const timeline = conversationId && data.timeline;
+  const groups = timeline ? [] : groupToolCalls(data.calls, turns);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {timeline && conversationId && (
+        <ToolTimeline index={timeline} calls={data.calls} conversation={conversationId} open={onOpenRequest} />
+      )}
       {completeness || data.evidence ? (
         <Alert
           type={bannerType}
@@ -348,7 +354,7 @@ export function ToolChain({
         />
       ) : null}
 
-      {data.calls.length === 0 ? (
+      {timeline ? null : data.calls.length === 0 ? (
         <Typography.Text type="secondary">{t('暂无工具调用记录')}</Typography.Text>
       ) : (
         groups.map((group) => (

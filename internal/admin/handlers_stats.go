@@ -356,7 +356,18 @@ func (s *Server) handleConversationDetail(w http.ResponseWriter, r *http.Request
 			windowTo = t
 		}
 	}
-	detail, err := s.stats.ConversationDetail(r.Context(), r.PathValue("id"), windowFrom, windowTo)
+	offset, limit := 0, 1000
+	for key, dest := range map[string]*int{"turnOffset": &offset, "turnLimit": &limit} {
+		if q.Has(key) {
+			n, err := strconv.Atoi(q.Get(key))
+			if err != nil || n < 0 || (key == "turnLimit" && (n < 1 || n > 1000)) {
+				writeError(w, http.StatusBadRequest, "invalid "+key)
+				return
+			}
+			*dest = n
+		}
+	}
+	detail, err := s.stats.ConversationPage(r.Context(), r.PathValue("id"), windowFrom, windowTo, offset, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

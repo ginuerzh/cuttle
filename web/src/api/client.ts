@@ -1,3 +1,4 @@
+import type { ToolIndex, ToolCall } from './types';
 import type { Alert, AttemptRow, CaptureRule, ConfigResponse, Entrypoint, EntrypointHealth, ErrorSummary, GatewayKey, GatewayKeySecret, GatewayKeyUsageResponse, GraphMetrics, Health, Node, Preset, ProbeResult, Provider, ProviderKeyInput, ProviderModel, ProviderUsageResponse, RequestRow, Route, RouteHealth, BreakdownDimension, BreakdownResponse, ConversationDetail, ConversationListResult, ConversationSort, SeriesResponse, SessionChartMetric, SubagentHealthRow, ToolCallsResponse, TopologyPosition } from './types';
 
 export class ApiError extends Error {
@@ -447,8 +448,14 @@ export function getConversations(q: ConversationsQuery): Promise<ConversationLis
 }
 
 /** One conversation's tool chain: attributed calls, completeness and evidence. */
-export function getToolCalls(conversationId: string, limit?: number): Promise<ToolCallsResponse> {
+export function getToolCalls(conversationId: string, limit?: number | 'timeline'): Promise<ToolCallsResponse> {
   const params = new URLSearchParams({ conversation: conversationId });
+  if (limit === 'timeline') {
+    params.set('view', 'timeline');
+    return request<ToolCallsResponse & ToolIndex>('GET', `/api/stats/tool-calls?${params}`).then((res) => ({
+      ...res, calls: res.calls ?? [], timeline: res.density ? res : undefined,
+    }));
+  }
   if (limit != null) params.set('limit', String(limit));
   return request<ToolCallsResponse>('GET', `/api/stats/tool-calls?${params.toString()}`).then((res) => ({
     calls: res?.calls ?? [],
@@ -458,13 +465,23 @@ export function getToolCalls(conversationId: string, limit?: number): Promise<To
   }));
 }
 
+export function getToolPayloads(conversation: string, ids: string[]) {
+  return request<ToolCall[]>('POST', '/api/stats/tool-calls/lookup', { conversation, ids });
+}
+
+export function searchToolCalls(conversation: string, query: string) {
+  return request<string[]>('POST', '/api/stats/tool-calls/lookup', { conversation, query });
+}
+
 export function getConversationDetail(
   id: string,
-  window?: { from?: Date; to?: Date },
+  window?: { from?: Date; to?: Date; turnOffset?: number; turnLimit?: number },
 ): Promise<ConversationDetail> {
   const params = new URLSearchParams();
   if (window?.from) params.set('from', window.from.toISOString());
   if (window?.to) params.set('to', window.to.toISOString());
+  if (window?.turnOffset) params.set('turnOffset', String(window.turnOffset));
+  if (window?.turnLimit) params.set('turnLimit', String(window.turnLimit));
   const qs = params.toString();
   const path = `/api/stats/conversations/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`;
   return request<ConversationDetail>('GET', path).then((detail) => ({

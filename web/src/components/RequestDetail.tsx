@@ -449,15 +449,18 @@ export function RequestDetailDrawer({
   onClose,
   onFocusConversation,
 }: {
-  request: RequestRow | null;
+  request: RequestRow | Pick<RequestRow, 'requestId'> | null;
   onClose: () => void;
   onFocusConversation?: (conversationId: string) => void;
 }) {
   const isMobile = useIsMobile();
-  const [detail, setDetail] = useState<RequestRow | null>(request);
+  const preview = request && 'ts' in request ? request : null;
+  const [detail, setDetail] = useState<RequestRow | null>(preview);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setDetail(request);
+    setDetail(preview);
+    setFailed(false);
     if (!request) return;
     let active = true;
     getRequest(request.requestId)
@@ -465,12 +468,14 @@ export function RequestDetailDrawer({
         if (active) setDetail(full);
       })
       .catch((err) => {
-        if (active) message.error(err instanceof Error ? err.message : String(err));
+        if (!active) return;
+        setFailed(true);
+        message.error(err instanceof Error ? err.message : String(err));
       });
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, preview]);
 
   return (
     <Drawer
@@ -480,7 +485,8 @@ export function RequestDetailDrawer({
       onClose={onClose}
       destroyOnClose
     >
-      {detail ? <RequestDetail request={detail} onFocusConversation={onFocusConversation} /> : null}
+      {detail ? <RequestDetail request={detail} onFocusConversation={onFocusConversation} /> :
+        <Typography.Text type="secondary">{failed ? t('请求详情加载失败') : t('加载中…')}</Typography.Text>}
     </Drawer>
   );
 }

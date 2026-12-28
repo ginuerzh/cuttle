@@ -7,6 +7,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Pagination,
   Popover,
   Segmented,
   Select,
@@ -274,6 +275,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [ungroupedCount, setUngroupedCount] = useState(0);
   const [convDetail, setConvDetail] = useState<ConversationDetail | null>(null);
+  const [turnPage, setTurnPage] = useState({ id: '', page: 1 });
+  const page = turnPage.id === conversationId ? turnPage.page : 1;
+  const turnLimit = 200;
   const [convLoading, setConvLoading] = useState(false);
   const [convMode, setConvMode] = useState<'turns' | 'tools'>('turns');
   const [titleExpanded, setTitleExpanded] = useState(false);
@@ -293,7 +297,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [rows, setRows] = useState<RequestRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selected, setSelected] = useState<RequestRow | null>(null);
+  const [selected, setSelected] = useState<RequestRow | Pick<RequestRow, 'requestId'> | null>(null);
   const [series, setSeries] = useState<SeriesResponse | null>(null);
   const [seriesFailed, setSeriesFailed] = useState(false);
   const [breakdown, setBreakdown] = useState<BreakdownResponse | null>(null);
@@ -572,11 +576,13 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     setConvLoading(true);
     void getConversationDetail(
       conversationId,
-      chartWindow ? { from: new Date(chartWindow.from), to: new Date(chartWindow.to) } : undefined,
+      { from: chartWindow ? new Date(chartWindow.from) : undefined, to: chartWindow ? new Date(chartWindow.to) : undefined,
+        turnOffset: (page - 1) * turnLimit, turnLimit },
     )
       .then((detail) => {
         if (!active) return;
         loadedConvIdRef.current = conversationId;
+        if (page > 1 && !detail.turnsList.length) setTurnPage({ id: conversationId, page: 1 });
         setConvDetail(detail);
       })
       .catch((err) => {
@@ -592,14 +598,14 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
     return () => {
       active = false;
     };
-  }, [conversationId, chartWindow, tick]);
+  }, [conversationId, chartWindow, tick, page]);
 
   useEffect(() => {
     if (!conversationId || convMode !== 'tools') return;
     let active = true;
     setToolLoading(true);
     setToolFailed(false);
-    void getToolCalls(conversationId, 1000)
+    void getToolCalls(conversationId, 'timeline')
       .then((data) => {
         if (!active) return;
         setToolCalls(data);
@@ -1284,7 +1290,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                   </div>
                 </div>
 
-                <div
+                {convMode === 'turns' && <div
                   data-role="conversation-focus-kpis"
                   style={{
                     marginTop: 12,
@@ -1331,13 +1337,20 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                       {convDetail ? `${t('节点')} ${convDetail.distinctNodes}` : ''}
                     </Typography.Text>
                   </div>
-                </div>
+                </div>}
               </Card>
 
               {convMode === 'turns' ? (
+                <>
+                {convDetail && convDetail.turns > turnLimit && (
+                  <Space wrap>
+                    <Typography.Text type="secondary">T{allTurns[0]?.turn} – T{allTurns.at(-1)?.turn} / {convDetail.turns}</Typography.Text>
+                    <Pagination simple={isMobile} size="small" current={page} total={convDetail.turns} pageSize={turnLimit}
+                      disabled={convLoading} showSizeChanger={false} onChange={n => setTurnPage({ id: conversationId, page: n })} />
+                  </Space>
+                )}
                 <ConversationCurve
                   turns={allTurns}
-                  truncatedTurns={convDetail?.truncatedTurns}
                   selectedRequestId={selected?.requestId}
                   onSelectTurn={(reqId) => {
                     const turn = allTurns.find((item) => item.requestId === reqId);
@@ -1345,10 +1358,11 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                     setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
                   }}
                 />
+                </>
               ) : null}
 
               {convMode === 'tools' ? (
-                <ToolChain
+                <ToolChain key={conversationId} conversationId={conversationId}
                   data={toolCalls}
                   turns={allTurns}
                   loading={toolLoading}
@@ -1356,8 +1370,7 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                   onRetry={() => setToolReload((n) => n + 1)}
                   onOpenRequest={(rid) => {
                     const turn = allTurns.find((item) => item.requestId === rid);
-                    if (!turn) return;
-                    setSelected(turnToRequestRow(turn, conversationId, convDetail?.title));
+                    setSelected(turn ? turnToRequestRow(turn, conversationId, convDetail?.title) : { requestId: rid });
                   }}
                 />
               ) : null}

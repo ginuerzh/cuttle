@@ -885,14 +885,49 @@ overlap — a captured turn with a body and first/last SSE retention counts in
 `captured`, `bodyCaptured`, and `sseFirstLast` alike — and evidence never
 changes the verdict, which rests on the tool-audit rows themselves.
 
-In the console, the conversation focus has a `对话 | 工具链` (Conversation |
-Tool chain) switch, defaulting to the conversation view. The tool-chain view
-is terminal-style: calls grouped by agent thread (main conversation,
-subagents, then unknown origin), each showing its tool name, turn badge,
-arguments and result, and error/truncation/heuristic/orphan/missing-result
-markers, with a completeness banner on top listing the verdict, gaps,
-caveats, and evidence summary. The banner and turn badges link to the
-request detail when the turn can be mapped.
+### Navigating long conversations
+
+In Sessions, the turn timeline pages through the entire retained conversation.
+`GET /api/stats/conversations/{id}` accepts a zero-based `turnOffset` and
+`turnLimit` (1–1000, default 1000, console 200). Turn numbers are absolute,
+ordered by timestamp then sequence. Summary counts and compaction detection
+span page boundaries. `truncatedTurns` indicates a partial page of the history.
+
+The Tool chain view uses `GET /api/stats/tool-calls?conversation=<id>&view=timeline`.
+The legacy `limit` form above remains bounded for existing clients. The new
+view reads one conversation snapshot, computes attribution, Gemini pairing,
+gaps and evidence across the entire retained history, and omits argument and
+result bodies. Its index contains the ordered calls with absolute `turn` and
+`resultTurn` when known, up to 200 density buckets, thread activity and
+dispatch spans. `turn` falls back to the first observation for an unknown
+origin. The server scan and client index grow with retained metadata.
+
+- **Overview** shows tool density, error markers and repeated dispatches. Drag
+  to select or move a turn range. Search `T1236` or a tool, ID, command or file
+  across the conversation. Arrows step between reported errors.
+- **Tool chain** shows active threads and tool calls in the selected interval.
+  Zoom or pan to inspect adjacent turns. Repeated tools in the same turn with
+  the same outcome can be expanded. Select a dispatch to inspect its result.
+- **Call details** links to the originating and result requests even outside
+  the current page. When an explicit failure is followed by a reported
+  success in the same identified thread with matching tool and input
+  fingerprint, the view can link the calls. This does not establish causality.
+
+The console posts `{conversation, ids}` (1–64 scoped call IDs including
+merged result rows) or `{conversation, query}` to
+`/api/stats/tool-calls/lookup` with the usual admin session and CSRF header.
+Search returns matching IDs from retained names, call IDs, arguments and
+results. Truncation at capture time still applies.
+
+Dispatch candidates are `Agent`, `Task`, `spawn_agent`, `SpawnAgent`,
+`delegate_task`, `dispatch_agent` and `resume_agent` (case insensitive).
+Each call ID has its own start and result request. A dispatch result can be
+an acknowledgement, not proof of child completion. Explicit `agentId`,
+`agent_id`, input `resume` or an `agentId:` result line can link to an
+observed agent header by its hashed identity within this conversation.
+Conflicting or missing references stay unlinked. Anonymous activity is
+shown separately. Only unambiguous child calls inside a known interval
+are included in dispatch focus. No cross-conversation matching is attempted.
 
 Each snapshot keeps four header maps: `requestHeaders` (client to cuttle),
 `requestHeadersForwarded` (cuttle to upstream), `responseHeadersOriginal`

@@ -38,7 +38,7 @@ func SessionIdentity(h http.Header) (conversationID, agentID string) {
 		}
 	}
 	if v := strings.TrimSpace(h.Get(subagentHeader)); v != "" {
-		agentID = hashSessionValue(v)
+		agentID = AgentIdentity(v)
 	}
 	return conversationID, agentID
 }
@@ -62,3 +62,7 @@ func ConversationIDFromClientID(clientID string) string {
 	}
 	return rest
 }
+
+// AgentIdentity uses the same identity for a tool's explicit agent reference
+// and a subagent request header. Never persist the raw identifier.
+func AgentIdentity(value string) string { return hashSessionValue(strings.TrimSpace(value)) }
