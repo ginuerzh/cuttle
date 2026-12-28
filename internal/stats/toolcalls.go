@@ -2,11 +2,13 @@ package stats
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
 // ToolCall is one extracted tool invocation stored in request_tool_calls.
 type ToolCall struct {
+	ResultCallID         string `json:"resultCallId,omitempty"`
 	Scope                string `json:"-"`
 	ResponseOrdinal      int    `json:"responseOrdinal,omitempty"`
 	ArgumentsFingerprint string `json:"-"`
@@ -98,6 +100,18 @@ func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit
 	}
 	defer rows.Close()
 
+	out, err := scanTools(rows)
+	if err != nil {
+		return nil, false, err
+	}
+	truncated := len(out) > limit
+	if truncated {
+		out = out[:limit]
+	}
+	return out, truncated, nil
+}
+
+func scanTools(rows *sql.Rows) ([]ToolCall, error) {
 	out := []ToolCall{}
 	for rows.Next() {
 		var c ToolCall
@@ -106,7 +120,7 @@ func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit
 		if err := rows.Scan(&c.Scope, &c.CallID, &c.RequestID, &c.ConversationID, &c.AgentID,
 			&c.ToolName, &c.Arguments, &argsTrunc, &c.Result, &resTrunc, &c.ResultRequestID,
 			&isErr, &c.Pairing, &c.Source, &ts, &c.ResponseOrdinal, &c.ArgumentsFingerprint, &c.ResultFingerprint, &c.ResultStatus); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		c.ArgumentsTruncated = argsTrunc != 0
 		c.ResultTruncated = resTrunc != 0
@@ -115,11 +129,7 @@ func (s *Store) toolCallsQuery(ctx context.Context, where string, arg any, limit
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	truncated := len(out) > limit
-	if truncated {
-		out = out[:limit]
-	}
-	return out, truncated, nil
+	return out, nil
 }

@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	maxConversationTurns  = 1000
-	compactionMinPrevIn   = 20_000
-	compactionDropNum     = 6 // 60%
-	compactionDropDen     = 10
+	maxConversationTurns = 1000
+	compactionMinPrevIn  = 20_000
+	compactionDropNum    = 6 // 60%
+	compactionDropDen    = 10
 )
 
 // ConversationSummary aggregates one multi-turn conversation in a filtered window.
@@ -293,11 +293,19 @@ func (s *Store) Conversations(ctx context.Context, f Filter, opt ConversationLis
 	return res, turnRows.Err()
 }
 
-// ConversationDetail returns the full-retention timeline for one conversation
-// (capped at 1000 turns). Optional windowFrom/windowTo only annotate each turn's
-// InWindow flag without clipping earlier turns so T1 and compaction detection
-// stay accurate.
 func (s *Store) ConversationDetail(ctx context.Context, conversationID string, windowFrom, windowTo time.Time) (*ConversationDetail, error) {
+	return s.ConversationPage(ctx, conversationID, windowFrom, windowTo, 0, maxConversationTurns)
+}
+
+// ConversationPage keeps absolute turn numbers and computes totals and
+// compaction transitions across page edges. Retain only the requested page.
+func (s *Store) ConversationPage(ctx context.Context, conversationID string, windowFrom, windowTo time.Time, offset, limit int) (*ConversationDetail, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > maxConversationTurns {
+		limit = maxConversationTurns
+	}
 	if conversationID == "" {
 		return nil, nil
 	}
@@ -308,8 +316,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 		finish_reason, tool_audit_state, truncated, user_agent
 		FROM requests
 		WHERE conversation_id = ?
-		ORDER BY ts ASC, seq ASC
-		LIMIT ?`, conversationID, maxConversationTurns+1)
+		ORDER BY ts ASC, seq ASC`, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -327,10 +334,6 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 	hasWindow := !windowFrom.IsZero() || !windowTo.IsZero()
 
 	for rows.Next() {
-		if len(detail.TurnsList) >= maxConversationTurns {
-			detail.TruncatedTurns = true
-			break
-		}
 		var turn ConversationTurn
 		var tsMS int64
 		var subagent, truncated int
@@ -363,7 +366,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 		turn.TS = time.UnixMilli(tsMS).UTC()
 		turn.Subagent = subagent != 0
 		turn.Truncated = truncated != 0
-		turn.Turn = len(detail.TurnsList) + 1
+		turn.Turn = int(detail.Turns) + 1
 
 		if !hasWindow {
 			turn.InWindow = true
@@ -415,7 +418,9 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 				detail.Client = c
 			}
 		}
-		detail.TurnsList = append(detail.TurnsList, turn)
+		if turn.Turn > offset && len(detail.TurnsList) < limit {
+			detail.TurnsList = append(detail.TurnsList, turn)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -426,39 +431,7 @@ func (s *Store) ConversationDetail(ctx context.Context, conversationID string, w
 	}
 
 	detail.DistinctNodes = len(nodes)
-	if detail.TruncatedTurns {
-		var lastMS int64
-		if err := s.db.QueryRowContext(ctx, `SELECT
-			MAX(ts),
-			COUNT(*),
-			SUM(CASE WHEN subagent = 0 THEN 1 ELSE 0 END),
-			SUM(CASE WHEN subagent = 1 THEN 1 ELSE 0 END),
-			SUM(CASE WHEN `+failedExpr+` THEN 1 ELSE 0 END),
-			COALESCE(SUM(retries), 0),
-			SUM(CASE WHEN truncated = 1 THEN 1 ELSE 0 END),
-			COALESCE(SUM(input_tokens), 0),
-			COALESCE(SUM(output_tokens), 0),
-			COALESCE(SUM(cached_tokens), 0),
-			COALESCE(MAX(input_tokens), 0),
-			COUNT(DISTINCT CASE WHEN node != '' THEN node END)
-		FROM requests WHERE conversation_id = ?`, conversationID).Scan(
-			&lastMS,
-			&detail.Turns,
-			&detail.MainTurns,
-			&detail.SubagentTurns,
-			&detail.Errors,
-			&detail.Retries,
-			&detail.Truncated,
-			&detail.InputTokens,
-			&detail.OutputTokens,
-			&detail.CachedTokens,
-			&detail.PeakInput,
-			&detail.DistinctNodes,
-		); err != nil {
-			return nil, err
-		}
-		detail.LastTS = time.UnixMilli(lastMS).UTC()
-	}
+	detail.TruncatedTurns = int64(len(detail.TurnsList)) < detail.Turns
 	detail.CacheHitRate = calcCacheHitRate(detail.InputTokens, detail.CachedTokens)
 
 	var title string

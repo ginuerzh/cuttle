@@ -13,7 +13,10 @@ import (
 // conversation. The embedded ToolCall is the stored row (after any Gemini
 // heuristic merge); the computed fields say which turn produced the call.
 type ToolChainCall struct {
+	LaterSuccessID string `json:"laterSuccessId,omitempty"`
 	ToolCall
+	Turn            int    `json:"turn,omitempty"`
+	ResultTurn      int    `json:"resultTurn,omitempty"`
 	ResultState     string `json:"resultState,omitempty"`
 	OriginTurn      int    `json:"originTurn,omitempty"`
 	OriginRequestID string `json:"originRequestId,omitempty"`
@@ -95,50 +98,10 @@ func (s *Store) ToolAuditConversation(ctx context.Context, conversationID string
 		out := buildConversationToolAudit(nil, nil, false, false)
 		return &out, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT
-		r.request_id, r.subagent, r.agent_id, r.finish_reason, r.tool_audit_state, r.stream, COALESCE(r.audit_evidence,''),
-		(c.request_id IS NOT NULL), COALESCE(c.has_body, 0), COALESCE(c.capture_origin, ''),
-		COALESCE(c.sse_retention, ''), COALESCE(c.truncated_fields, '')
-		FROM requests r
-		LEFT JOIN request_captures c ON c.request_id = r.request_id
-		WHERE r.conversation_id = ?
-		ORDER BY r.ts ASC, r.seq ASC
-		LIMIT ?`, conversationID, maxConversationTurns+1)
+	turns, err := loadAuditTurns(ctx, s.db, conversationID, maxConversationTurns+1)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var turns []auditTurn
-	for rows.Next() {
-		var t auditTurn
-		var subagent, hasCapture, hasBody, stream int
-		var raw string
-		if err := rows.Scan(&t.RequestID, &subagent, &t.AgentID, &t.FinishReason, &t.AuditState, &stream, &raw,
-			&hasCapture, &hasBody, &t.CaptureOrigin, &t.SSERetention, &t.TruncatedFields); err != nil {
-			return nil, err
-		}
-		if raw != "" {
-			var e toolaudit.Evidence
-			if json.Unmarshal([]byte(raw), &e) != nil || e.Coverage == "" {
-				t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
-			} else {
-				t.Coverage, t.Gaps = e.Coverage, e.Gaps
-			}
-		} else if stream != 0 {
-			// Rows predating assembly cannot attest to complete streams.
-			t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
-		}
-		t.Subagent = subagent != 0
-		t.HasCapture = hasCapture != 0
-		t.HasBody = hasBody != 0
-		turns = append(turns, t)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-
 	truncatedTurns := len(turns) > maxConversationTurns
 	if truncatedTurns {
 		turns = turns[:maxConversationTurns]
@@ -218,23 +181,22 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 		k := auditThreadKey(turns[idx])
 		threads[k] = append(threads[k], idx)
 	}
+	// Thread lists are sorted by turn. Do not rescan the thread per call.
 	prevInThread := func(t auditTurn) *auditTurn {
-		var best *auditTurn
-		for _, idx := range threads[auditThreadKey(t)] {
-			if turns[idx].Turn < t.Turn && (best == nil || turns[idx].Turn > best.Turn) {
-				best = &turns[idx]
-			}
+		list := threads[auditThreadKey(t)]
+		i := sort.Search(len(list), func(i int) bool { return turns[list[i]].Turn >= t.Turn })
+		if i == 0 {
+			return nil
 		}
-		return best
+		return &turns[list[i-1]]
 	}
 	nextInThread := func(t auditTurn) *auditTurn {
-		var best *auditTurn
-		for _, idx := range threads[auditThreadKey(t)] {
-			if turns[idx].Turn > t.Turn && (best == nil || turns[idx].Turn < best.Turn) {
-				best = &turns[idx]
-			}
+		list := threads[auditThreadKey(t)]
+		i := sort.Search(len(list), func(i int) bool { return turns[list[i]].Turn > t.Turn })
+		if i == len(list) {
+			return nil
 		}
-		return best
+		return &turns[list[i]]
 	}
 	threadLastTurn := make(map[string]int, len(threads))
 	for k, list := range threads {
@@ -307,7 +269,7 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 				callGaps = append(callGaps, ToolAuditGap{Kind: "result_truncated", Turn: effectiveTurn, RequestID: gapReq, CallID: c.CallID})
 			}
 			if c.ResultRequestID == "" && effectiveTurn > 0 {
-				if !threadHasLaterTurn(threads, turns, thread, effectiveTurn) {
+				if threadLastTurn[thread] <= effectiveTurn {
 					if !chain.OriginUnknown && !truncatedTurns {
 						chain.ResultState = "pending"
 					}
@@ -349,6 +311,12 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 		}
 	}
 
+	responses := make(map[string]bool)
+	for _, ch := range out.Calls {
+		if ch.ToolName != "" && isResponseSource(ch.ToolCall) {
+			responses[ch.OriginRequestID] = true
+		}
+	}
 	var tailGaps []ToolAuditGap
 	for _, idx := range auditable {
 		t := turns[idx]
@@ -358,14 +326,7 @@ func buildConversationToolAudit(turnsIn []auditTurn, callsIn []ToolCall, truncat
 		if t.AuditState != toolaudit.AuditStateOK || t.FinishReason != "tool_calls" {
 			continue
 		}
-		satisfied := false
-		for _, ch := range out.Calls {
-			if ch.ToolName != "" && isResponseSource(ch.ToolCall) && ch.OriginRequestID == t.RequestID {
-				satisfied = true
-				break
-			}
-		}
-		if !satisfied {
+		if !responses[t.RequestID] {
 			tailGaps = append(tailGaps, ToolAuditGap{Kind: "tail_call_missing", Turn: t.Turn, RequestID: t.RequestID})
 		}
 	}
@@ -463,15 +424,6 @@ func auditThreadKey(t auditTurn) string {
 	return "main"
 }
 
-func threadHasLaterTurn(threads map[string][]int, turns []auditTurn, thread string, turn int) bool {
-	for _, idx := range threads[thread] {
-		if turns[idx].Turn > turn {
-			return true
-		}
-	}
-	return false
-}
-
 // attributeCall fills the computed origin fields of chain for one non-orphan
 // call and returns the call's thread key plus its effective turn (the
 // origin turn, or the first-seen turn when the origin is unknown).
@@ -538,7 +490,14 @@ func isGeminiCandidate(c ToolCall) bool {
 // response row (unless it already has a result) and the candidate drops.
 // Matching is FIFO over identical name+arguments; unmatched rows stay.
 func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, nextInThread func(auditTurn) *auditTurn) []ToolCall {
-	used := make([]bool, len(work))
+	type key struct{ request, name, arguments string }
+	candidates := make(map[key][]int)
+	for j, c := range work {
+		if isGeminiCandidate(c) {
+			k := key{c.RequestID, c.ToolName, c.Arguments}
+			candidates[k] = append(candidates[k], j)
+		}
+	}
 	dropped := make([]bool, len(work))
 	for i := range work {
 		resp := work[i]
@@ -553,22 +512,13 @@ func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, n
 		if next == nil {
 			continue
 		}
-		for j := range work {
-			if j == i || used[j] || dropped[j] {
-				continue
-			}
+		k := key{next.RequestID, resp.ToolName, resp.Arguments}
+		if queue := candidates[k]; len(queue) > 0 {
+			j := queue[0]
+			candidates[k] = queue[1:]
 			cand := work[j]
-			if !isGeminiCandidate(cand) {
-				continue
-			}
-			if cand.ToolName != resp.ToolName || cand.Arguments != resp.Arguments {
-				continue
-			}
-			candTurn := turnOf(byRequest, turns, cand.RequestID)
-			if candTurn == nil || candTurn.Turn != next.Turn || candTurn.RequestID != next.RequestID {
-				continue
-			}
 			if work[i].ResultRequestID == "" {
+				work[i].ResultCallID = cand.CallID
 				work[i].Result = cand.Result
 				work[i].ResultTruncated = cand.ResultTruncated
 				work[i].ResultRequestID = cand.ResultRequestID
@@ -576,9 +526,8 @@ func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, n
 				work[i].ResultStatus = cand.ResultStatus
 				work[i].ResultFingerprint = cand.ResultFingerprint
 			}
-			used[j] = true
+
 			dropped[j] = true
-			break
 		}
 	}
 	out := make([]ToolCall, 0, len(work))
@@ -588,4 +537,52 @@ func geminiDedup(work []ToolCall, turns []auditTurn, byRequest map[string]int, n
 		}
 	}
 	return out
+}
+
+func loadAuditTurns(ctx context.Context, q timelineReader, conversationID string, limit int) ([]auditTurn, error) {
+	rows, err := q.QueryContext(ctx, `SELECT
+		r.request_id, r.subagent, r.agent_id, r.finish_reason, r.tool_audit_state, r.stream, COALESCE(r.audit_evidence,''),
+		(c.request_id IS NOT NULL), COALESCE(c.has_body, 0), COALESCE(c.capture_origin, ''),
+		COALESCE(c.sse_retention, ''), COALESCE(c.truncated_fields, '')
+		FROM requests r
+		LEFT JOIN request_captures c ON c.request_id = r.request_id
+		WHERE r.conversation_id = ?
+		ORDER BY r.ts ASC, r.seq ASC
+		LIMIT ?`, conversationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var turns []auditTurn
+	for rows.Next() {
+		var t auditTurn
+		var subagent, hasCapture, hasBody, stream int
+		var raw string
+		if err := rows.Scan(&t.RequestID, &subagent, &t.AgentID, &t.FinishReason, &t.AuditState, &stream, &raw,
+			&hasCapture, &hasBody, &t.CaptureOrigin, &t.SSERetention, &t.TruncatedFields); err != nil {
+			return nil, err
+		}
+		if raw != "" {
+			var e toolaudit.Evidence
+			if json.Unmarshal([]byte(raw), &e) != nil || e.Coverage == "" {
+				t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
+			} else {
+				t.Coverage, t.Gaps = e.Coverage, e.Gaps
+			}
+		} else if stream != 0 {
+			// Rows predating assembly cannot attest to complete streams.
+			t.Coverage, t.Gaps = "unknown", []string{"tool_response_unavailable"}
+		}
+		t.Subagent = subagent != 0
+		t.HasCapture = hasCapture != 0
+		t.HasBody = hasBody != 0
+		turns = append(turns, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
+	return turns, nil
 }

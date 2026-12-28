@@ -30,6 +30,19 @@ func (s *Server) handleToolCalls(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "conversation or request is required")
 		return
 	}
+	if q.Get("view") == "timeline" {
+		if convID == "" {
+			writeError(w, http.StatusBadRequest, "missing conversation")
+			return
+		}
+		index, err := s.stats.Timeline(r.Context(), convID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, index)
+		return
+	}
 	limit := atoi(q.Get("limit"))
 	if limit <= 0 {
 		limit = 100
@@ -74,4 +87,38 @@ func (s *Server) handleToolCalls(w http.ResponseWriter, r *http.Request) {
 		resp.Calls = []stats.ToolChainCall{}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// Use a body so command fragments and long lists of IDs stay out of URLs.
+func (s *Server) handleToolLookup(w http.ResponseWriter, r *http.Request) {
+	if s.stats == nil {
+		writeError(w, http.StatusServiceUnavailable, "stats disabled")
+		return
+	}
+	var in struct {
+		Conversation string   `json:"conversation"`
+		IDs          []string `json:"ids"`
+		Query        string   `json:"query"`
+	}
+	if decode(w, r, &in) != nil {
+		return
+	}
+	id := strings.TrimSpace(in.Conversation)
+	q := strings.TrimSpace(in.Query)
+	if id == "" || len(q) > 1024 || len(in.IDs) > stats.MaxTimelineBatch || (len(in.IDs) == 0) == (q == "") {
+		writeError(w, http.StatusBadRequest, "expected a conversation and either a query or 1-64 call IDs")
+		return
+	}
+	var result any
+	var err error
+	if q != "" {
+		result, err = s.stats.TimelineMatches(r.Context(), id, q)
+	} else {
+		result, err = s.stats.TimelinePayloads(r.Context(), id, in.IDs)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }

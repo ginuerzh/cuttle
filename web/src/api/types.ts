@@ -783,6 +783,10 @@ export interface ConversationDetail extends ConversationSummary {
 
 /** One tool call attributed to its origin turn within a conversation. */
 export interface ToolCall {
+  turn?: number;
+  resultTurn?: number;
+  resultCallId?: string;
+  laterSuccessId?: string;
   callId: string;
   requestId: string;
   conversationId?: string;
@@ -837,7 +841,24 @@ export interface ToolAuditEvidence {
 }
 
 /** `GET /api/stats/tool-calls?conversation=`: calls, completeness and evidence. */
+export interface ToolDispatch {
+  callId: string;
+  parent: string;
+  child?: string;
+  start: number;
+  end?: number;
+}
+
+export interface ToolIndex {
+  turns: number;
+  bucketSize: number;
+  density: number[];
+  activity: Record<string, number[]>;
+  dispatches: ToolDispatch[];
+}
+
 export interface ToolCallsResponse {
+  timeline?: ToolIndex;
   calls: ToolCall[];
   truncatedCalls: boolean;
   completeness?: ToolAuditCompleteness;

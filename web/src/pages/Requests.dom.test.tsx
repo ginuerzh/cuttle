@@ -70,6 +70,9 @@ vi.mock('../api/client', () => ({
     compactions: 1,
     turnsList: [],
   })),
+  getToolPayloads: vi.fn(async (_conversation: string, ids: string[]) =>
+    ids.map(callId => ({callId, arguments: '{"command":"go test"}', result: 'ok'}))),
+  searchToolCalls: vi.fn(async () => ['c6000']),
   getToolCalls: vi.fn(async () => ({
     calls: [
       {
@@ -110,7 +113,7 @@ vi.mock('../api/client', () => ({
   ]),
 }));
 
-import { createCaptureRule, getBreakdown, getConversationDetail, getConversations, getRequest, getRequests, getSeries, getToolCalls } from '../api/client';
+import { getToolPayloads, createCaptureRule, getBreakdown, getConversationDetail, getConversations, getRequest, getRequests, getSeries, getToolCalls } from '../api/client';
 import { RequestsPage } from './Requests';
 import { setActiveLang } from '../i18n';
 
@@ -724,7 +727,7 @@ describe('RequestsPage tool-chain mode', () => {
     await settle();
     await settle();
 
-    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 'timeline');
     expect(container.textContent).toContain('工具链不完整');
     expect(container.textContent).toContain('read_file');
     expect(container.textContent).not.toContain('审计已关闭');
@@ -746,7 +749,7 @@ describe('RequestsPage tool-chain mode', () => {
     await settle();
     await settle();
 
-    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 'timeline');
     expect(box.textContent).toContain('工具调用加载失败');
 
     // Heal the backend, then retry: a second fetch returns the call.
@@ -761,12 +764,41 @@ describe('RequestsPage tool-chain mode', () => {
     expect(box.textContent).not.toContain('工具调用加载失败');
   });
 
+  it('opens a tail error and its off-page result with bounded payload reads', async () => {
+    const { container } = await renderFocus();
+    const data = toolCallsPayload();
+    getToolCallsMock.mockResolvedValueOnce({
+      ...data,
+      calls: Array.from({length: 6000}, (_, i) => ({
+        ...data.calls[0], callId: 'c' + (i+1), turn: Math.floor(i/3)+1,
+        originTurn: Math.floor(i/3)+1, resultRequestId: 'tail-result', resultTurn: 2000,
+        isError: i===5999, arguments: undefined, result: undefined,
+      })),
+      timeline: { turns:2000, bucketSize:10, density:Array(200).fill(30), activity:{main:[]}, dispatches:[] },
+    });
+    click(segmentedItem(container, '工具链'));
+    await settle();
+    await settle();
+    expect(container.querySelector('.tt-id')?.textContent).toBe('c6000');
+    expect(container.querySelectorAll('.tt-density i')).toHaveLength(200);
+    expect(container.querySelectorAll('.tt-row').length).toBeLessThanOrEqual(24);
+    const ids = vi.mocked(getToolPayloads).mock.calls.at(-1)![1];
+    expect(ids).toContain('c6000');
+    expect(ids.length).toBeLessThanOrEqual(24);
+    click(container.querySelectorAll('.tt-meta button')[1]);
+    await settle();
+    expect(getRequestMock).toHaveBeenLastCalledWith('tail-result');
+    click(container.querySelector('.tt-zoom button')!);
+    await settle();
+    expect(container.querySelector('.tt-id')?.textContent).not.toBe('c6000');
+  });
+
   it('refresh (tick) refetches tool calls while in tools mode', async () => {
     const { container } = await renderFocus();
     click(segmentedItem(container, '工具链'));
     await settle();
     await settle();
-    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 1000);
+    expect(getToolCallsMock).toHaveBeenCalledWith('conv-1', 'timeline');
     const before = getToolCallsMock.mock.calls.length;
 
     click(container.querySelector('button[aria-label="刷新"]') as HTMLButtonElement);
@@ -774,6 +806,6 @@ describe('RequestsPage tool-chain mode', () => {
     await settle();
 
     expect(getToolCallsMock.mock.calls.length).toBeGreaterThan(before);
-    expect(getToolCallsMock).toHaveBeenLastCalledWith('conv-1', 1000);
+    expect(getToolCallsMock).toHaveBeenLastCalledWith('conv-1', 'timeline');
   });
 });
