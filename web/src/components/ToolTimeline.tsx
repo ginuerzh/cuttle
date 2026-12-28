@@ -21,6 +21,7 @@ import {
   buildTimeline,
   groupRows,
   laneName,
+  nextError,
   state,
   statusText,
   target,
@@ -69,7 +70,7 @@ function Payload({ label, text, truncated }: { label: string; text?: string; tru
   );
 }
 
-function Inspector({
+export function Inspector({
   model,
   call,
   rows,
@@ -116,14 +117,14 @@ function Inspector({
         {call.originUnknown && <Tag>{t('来源未知')}</Tag>}
         {call.pairing === 'heuristic' && <Tag>{t('启发式配对')}</Tag>}
       </div>
-      {!payload || !result ? (
+      {(!payload || call.orphan) && (!result || !call.resultRequestId) ? (
         <p>{t('暂无调用正文')}</p>
       ) : (
         <>
-          {!call.orphan && (
+          {!call.orphan && payload && (
             <Payload label={t('调用参数')} text={payload.arguments} truncated={call.argumentsTruncated} />
           )}
-          {call.resultRequestId && (
+          {call.resultRequestId && result && (
             <Payload label={t('工具结果')} text={result.result} truncated={call.resultTruncated} />
           )}
         </>
@@ -282,6 +283,7 @@ export function ToolTimeline({
   const [error, setError] = useState(false);
   const mobile = useIsMobile();
   const detail = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const initial = model.errors[0] ?? calls[0];
   const span = range && range.end <= total ? range : bounds(initial?.turn || 1, 60, total);
   const { start, end } = span;
@@ -332,6 +334,13 @@ export function ToolTimeline({
     };
   }, [conversation, key, index, reload]);
   const rows = data?.key === key ? data.map : undefined;
+  useEffect(() => {
+    const el = listRef.current;
+    const b = el?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (el && b && (b.offsetTop < el.scrollTop || b.offsetTop + b.offsetHeight > el.scrollTop + el.clientHeight)) {
+      el.scrollTop = b.offsetTop - 76;
+    }
+  }, [current?.callId, offset]);
   const move = (r: Span) => {
     setRange(r);
     setLane('');
@@ -359,13 +368,10 @@ export function ToolTimeline({
   const scrollDetail = () => {
     if (mobile) detail.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
-  const prevErr = model.errors.filter((c) => (c.turn ?? 0) < (current?.turn ?? start)).length - 1;
-  const nextErr = model.errors.findIndex((c) => (c.turn ?? 0) > (current?.turn ?? end));
   const errIndex = current ? model.errors.indexOf(current) : -1;
-  const stepError = (by: number) => {
-    const n = model.errors.length;
-    const target = errIndex >= 0 ? (errIndex + by + n) % n : by < 0 ? (prevErr + n) % n : Math.max(0, nextErr);
-    choose(model.errors[target]);
+  const stepError = (by: -1 | 1) => {
+    const target = nextError(calls, model.errors, current, span, by);
+    if (target) choose(target);
   };
   const shift = (by: number) => move(bounds((start + end) / 2 + spanSize * by, spanSize, total));
   const zoom = (factor: number) => {
@@ -499,19 +505,7 @@ export function ToolTimeline({
               {t('合并重复')}
             </Button>
           </div>
-          <div
-            className="tt-list"
-            key={offset}
-            ref={(el) => {
-              const b = el?.querySelector<HTMLElement>('[aria-pressed=true]');
-              if (
-                el &&
-                b &&
-                (b.offsetTop < el.scrollTop || b.offsetTop + b.offsetHeight > el.scrollTop + el.clientHeight)
-              )
-                el.scrollTop = b.offsetTop - 76;
-            }}
-          >
+          <div className="tt-list" key={offset} ref={listRef}>
             {page.map((group) => {
               const c = group.find((v) => v === current) ?? group[0];
               const run = model.relation.get(c.callId);

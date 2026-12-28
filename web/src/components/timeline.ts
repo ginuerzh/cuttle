@@ -110,6 +110,32 @@ export function groupRows(calls: ToolCall[], collapse: boolean, expanded: string
   return groups;
 }
 
+export function nextError(
+  calls: ToolCall[],
+  errors: ToolCall[],
+  current: ToolCall | undefined,
+  span: Span,
+  by: -1 | 1,
+): ToolCall | undefined {
+  const n = errors.length;
+  if (!n) return undefined;
+  const errIndex = current ? errors.indexOf(current) : -1;
+  if (errIndex >= 0) return errors[(errIndex + by + n) % n];
+  const pos = current ? calls.indexOf(current) : -1;
+  if (pos >= 0) {
+    const errSet = new Set(errors);
+    if (by > 0) {
+      for (let i = pos + 1; i < calls.length; i++) if (errSet.has(calls[i])) return calls[i];
+      return errors[0];
+    }
+    for (let i = pos - 1; i >= 0; i--) if (errSet.has(calls[i])) return calls[i];
+    return errors[n - 1];
+  }
+  if (by > 0) return errors.find((c) => (c.turn ?? 0) > span.end) ?? errors[0];
+  for (let i = n - 1; i >= 0; i--) if ((errors[i].turn ?? 0) < span.start) return errors[i];
+  return errors[n - 1];
+}
+
 export function target(c?: ToolCall) {
   if (!c?.arguments || c.argumentsTruncated) return '';
   try {

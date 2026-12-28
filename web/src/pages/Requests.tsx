@@ -1344,7 +1344,9 @@ export function RequestsPage({ config }: { config: ConfigResponse }) {
                 <>
                 {convDetail && convDetail.turns > turnLimit && (
                   <Space wrap>
-                    <Typography.Text type="secondary">T{allTurns[0]?.turn} – T{allTurns.at(-1)?.turn} / {convDetail.turns}</Typography.Text>
+                    {allTurns.length > 0 && (
+                      <Typography.Text type="secondary">T{allTurns[0].turn} – T{allTurns[allTurns.length - 1].turn} / {convDetail.turns}</Typography.Text>
+                    )}
                     <Pagination simple={isMobile} size="small" current={page} total={convDetail.turns} pageSize={turnLimit}
                       disabled={convLoading} showSizeChanger={false} onChange={n => setTurnPage({ id: conversationId, page: n })} />
                   </Space>

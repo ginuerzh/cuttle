@@ -112,7 +112,7 @@ func (s *Server) handleToolLookup(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	if q != "" {
-		result, err = s.stats.TimelineMatches(r.Context(), id, strings.ToLower(q))
+		result, err = s.stats.TimelineMatches(r.Context(), id, q)
 	} else {
 		result, err = s.stats.TimelinePayloads(r.Context(), id, in.IDs)
 	}

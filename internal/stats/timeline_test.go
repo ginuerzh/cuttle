@@ -105,3 +105,17 @@ func TestTimelineLaterSuccessRequiresSameThreadAndExplicitOutcome(t *testing.T) 
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestTimelineMatchesASCIIOnlyCaseFolding(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if err := s.PutToolCalls(ctx, []ToolCall{
+		{Scope: "uni", ConversationID: "uni", RequestID: "r1", CallID: "c-uni", Source: "response", ToolName: "Read", Arguments: "ÜBER/Config.yaml"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.TimelineMatches(ctx, "uni", "ÜBER/config")
+	if err != nil || len(ids) != 1 || ids[0] != "c-uni" {
+		t.Fatalf("expected non-ASCII uppercase match, got %v %v", ids, err)
+	}
+}

@@ -207,11 +207,33 @@ func (s *Store) TimelinePayloads(ctx context.Context, id string, ids []string) (
 	return scanTools(rows)
 }
 
+// asciiLower folds only ASCII A-Z to match SQLite's built-in lower().
+func asciiLower(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+				b.WriteString(s[:i])
+			}
+			b.WriteByte(c + ('a' - 'A'))
+		} else if b.Len() > 0 {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return b.String()
+}
+
 // Search the retained text without sending every argument and result to the browser.
 func (s *Store) TimelineMatches(ctx context.Context, id, query string) ([]string, error) {
+	q := asciiLower(query)
 	rows, err := s.db.QueryContext(ctx, `SELECT call_id FROM request_tool_calls WHERE conversation_id=? AND
  (instr(lower(tool_name),?) OR instr(lower(call_id),?) OR instr(lower(arguments),?) OR instr(lower(result),?))`,
-		id, query, query, query, query)
+		id, q, q, q, q)
 	if err != nil {
 		return nil, err
 	}

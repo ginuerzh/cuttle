@@ -234,7 +234,10 @@ func TestToolTimelineAPI(t *testing.T) {
 	if err := rel.store.Insert(ctx, stats.Request{ID: "r", SID: "r", ConversationID: "foo", TS: time.Now(), ToolAuditState: "ok", Status: 200}); err != nil {
 		t.Fatal(err)
 	}
-	if err := rel.store.PutToolCalls(ctx, []stats.ToolCall{{Scope: "foo", ConversationID: "foo", CallID: "cid", Source: "response", RequestID: "r", ToolName: "Read", Arguments: "OnlyInPayload"}}); err != nil {
+	if err := rel.store.PutToolCalls(ctx, []stats.ToolCall{
+		{Scope: "foo", ConversationID: "foo", CallID: "cid", Source: "response", RequestID: "r", ToolName: "Read", Arguments: "OnlyInPayload"},
+		{Scope: "foo", ConversationID: "foo", CallID: "cid-uni", Source: "response", RequestID: "r", ToolName: "Read", Arguments: "ÜBER/Payload"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	check := func(path, body string, status int, contains string) {
@@ -250,9 +253,10 @@ func TestToolTimelineAPI(t *testing.T) {
 			t.Fatalf("%s %d %s", path, resp.StatusCode, data)
 		}
 	}
-	check("tool-calls?conversation=foo&view=timeline", "", 200, `"density":[1]`)
+	check("tool-calls?conversation=foo&view=timeline", "", 200, `"density":[2]`)
 	check("tool-calls/lookup", `{"conversation":"foo","ids":["cid"]}`, 200, "OnlyInPayload")
 	check("tool-calls/lookup", `{"conversation":"foo","query":"onlyinpayload"}`, 200, `["cid"]`)
+	check("tool-calls/lookup", `{"conversation":"foo","query":"ÜBER/payload"}`, 200, `["cid-uni"]`)
 	check("tool-calls/lookup", `{"conversation":"foo","ids":[]}`, 400, "expected")
 	check("conversations/foo?turnOffset=1&turnLimit=100", "", 200, `"turnsList":[]`)
 	check("conversations/foo?turnOffset=-1", "", 400, "turnOffset")

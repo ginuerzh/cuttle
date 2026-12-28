@@ -113,6 +113,7 @@ export function Overview({ index, model, span, choose, move }: Props) {
                 (r) =>
                   r.start > 0 && (
                     <button
+                      type="button"
                       key={r.callId}
                       title={laneName(key) + ' #' + r.number}
                       style={{
@@ -136,6 +137,7 @@ export function Overview({ index, model, span, choose, move }: Props) {
           (c) =>
             c.turn && (
               <button
+                type="button"
                 key={c.callId}
                 className="tt-pin"
                 title={`T${c.turn} · ${c.toolName}`}
@@ -203,7 +205,7 @@ export function LocalTracks({
       <Ticks {...span} />
       <div className="tt-labs">
         {tracks.map(({ key, rows, group }) => (
-          <button key={key} title={key} style={{ height: 44 * rows.length }} onClick={() => filter(key)}>
+          <button type="button" key={key} title={key} style={{ height: 44 * rows.length }} onClick={() => filter(key)}>
             <span style={{ color: color(model, key) }}>
               {key === 'main' ? <MessageOutlined /> : <BranchesOutlined />}
             </span>
@@ -221,10 +223,10 @@ export function LocalTracks({
         {tracks.map(({ key, rows, group }) => {
           const points = new Map<number, ToolCall[]>();
           for (const c of group) {
-            const t = c.turn!,
-              list = points.get(t) ?? [];
+            if (!c.turn) continue;
+            const list = points.get(c.turn) ?? [];
             list.push(c);
-            points.set(t, list);
+            points.set(c.turn, list);
           }
           return (
             <div key={key} style={{ color: color(model, key) }}>
@@ -249,6 +251,7 @@ export function LocalTracks({
                         {link(r.start)}
                         {r.end && link(r.end, true)}
                         <button
+                          type="button"
                           className="tt-run"
                           onClick={() => choose(model.ids.get(r.callId)!)}
                           title={`${laneName(key)} #${r.number} · T${r.start} → ${r.end ? 'T' + r.end : '…'}`}
@@ -268,6 +271,7 @@ export function LocalTracks({
                       const active = items.includes(current!);
                       return (
                         <button
+                          type="button"
                           key={turn}
                           title={`T${turn} · ${c.toolName} × ${items.length}`}
                           className={
